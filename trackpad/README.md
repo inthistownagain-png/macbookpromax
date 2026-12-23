@@ -18,6 +18,8 @@ open build/Padwork.app
 
 Then choose Allow in the window that opens and turn Padwork on in System Settings, under Privacy & Security. The app starts working within two seconds.
 
+After a rebuild, macOS asks for the permission again, because an unsigned build counts as a new app. If Padwork is listed as on but doesn't respond, remove it from the list with −, add it again with + and reopen it. Building with `SIGN_IDENTITY` set to an Apple Development certificate avoids this.
+
 `swift test` runs the tests. The gesture logic in `PadCore` also builds and tests on Linux.
 
 ## How it is put together

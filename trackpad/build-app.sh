@@ -13,6 +13,13 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp "$binary" "$app/Contents/MacOS/Padwork"
 cp Support/Info.plist "$app/Contents/Info.plist"
-# Signed for this Mac only. macOS may ask for permission again after each rebuild.
-codesign --force --sign - "$app"
+# An unsigned (ad hoc) build counts as a new app to macOS each time. The old permission entry still
+# looks switched on but no longer applies, so clear it and let the app ask again. Setting
+# SIGN_IDENTITY="Apple Development: ..." gives every build the same identity and avoids this.
+identity="${SIGN_IDENTITY:--}"
+codesign --force --sign "$identity" "$app"
+pkill -x Padwork || true
+if [[ "$identity" == - ]]; then
+  tccutil reset Accessibility local.padwork.app >/dev/null 2>&1 || true
+fi
 echo "Built $app"
