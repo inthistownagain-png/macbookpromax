@@ -102,21 +102,38 @@ public final class AppModel: ObservableObject {
         set(\.cameraAllowed, Camera.isAllowed)
         set(\.typingAllowed, PasswordTyper.isAllowed)
         set(\.hasVault, store.exists)
+        monitor.checkLock()
     }
 
     // MARK: Locking and unlocking
 
     private func lockEvent(_ event: LockMonitor.Event) {
         switch event {
-        case .locked: send(.screenLocked)
+        case .locked:
+            note("Mac locked")
+            send(.screenLocked)
         case .unlocked: send(.screenUnlocked)
-        case .woke: send(.woke)
-        case .space: send(.spacePressed)
+        case .woke: trigger(.woke, enabled: scanOnWake, "Display woke")
+        case .space: trigger(.spacePressed, enabled: scanOnSpace, "Key pressed")
         }
     }
 
-    private func send(_ event: UnlockPolicy.Event) {
+    /// Notes what happened, so a scan that never starts can be explained afterwards.
+    private func trigger(_ event: UnlockPolicy.Event, enabled: Bool, _ name: String) {
+        updateArmed()
+        let obstacle = policy.obstacle
+        if !enabled { note("\(name), but that switch is off") }
+        else if let obstacle, obstacle != .busy { note("\(name), but \(obstacle.explanation)") }
+        else if obstacle == nil { note("\(name), looking for a face") }
+        send(event)
+    }
+
+    private func updateArmed() {
         policy.isArmed = isArmed && password != nil && !faces.isEmpty && cameraAllowed && typingAllowed
+    }
+
+    private func send(_ event: UnlockPolicy.Event) {
+        updateArmed()
         let commands = policy.handle(event)
         if defaults.integer(forKey: "rejectedPasswords") != policy.rejectedPasswords {
             defaults.set(policy.rejectedPasswords, forKey: "rejectedPasswords")
@@ -297,6 +314,19 @@ public final class AppModel: ObservableObject {
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
+extension UnlockPolicy.Obstacle {
+    var explanation: String {
+        switch self {
+        case .notLocked: "the Mac wasn't locked"
+        case .notArmed: "setup isn't finished or face unlock is off"
+        case .paused: "face unlock is paused"
+        case .needsNewPassword: "it needs your new password"
+        case .gaveUp: "it stopped after 5 refused faces"
+        case .busy: "it was already looking"
         }
     }
 }

@@ -5,7 +5,7 @@ Read [SECURITY.md](SECURITY.md) before you use it: it stores your login password
 
 ## How it works
 
-When the display wakes, or you press Space at the lock screen, the camera looks for up to 5 seconds
+When the display wakes, or you press Space (or any single key) at the lock screen, the camera looks for up to 5 seconds
 (3 to 10 in Settings). If it sees a saved, live face, the app types your password and presses Return.
 Locking the Mac by hand doesn't start a scan, because you are still in front of it.
 
@@ -29,6 +29,10 @@ A plain build isn't signed with a developer certificate. macOS then forgets the 
 permissions after every rebuild; remove the old entry in System Settings and allow it again. Setting
 `SIGN_IDENTITY` to an Apple Development certificate avoids that. Giving the app to other people needs a
 Developer ID certificate and notarization.
+
+To update an existing copy:
+
+    git pull && scripts/build-app.sh && scripts/install.sh
 
 ## First test on a Mac
 

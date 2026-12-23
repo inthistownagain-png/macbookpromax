@@ -190,7 +190,9 @@ final class PolicyTests: XCTestCase {
     func testNormalUnlock() {
         var p = ready()
         XCTAssertEqual(p.handle(.screenLocked), [], "locking by hand must not unlock again at once")
+        XCTAssertNil(p.obstacle)
         XCTAssertEqual(p.handle(.woke), [.startScan])
+        XCTAssertEqual(p.obstacle, .busy)
         XCTAssertEqual(p.handle(.spacePressed), [], "already scanning")
         XCTAssertEqual(p.handle(.scanMatched), [.typePassword])
         XCTAssertEqual(p.handle(.screenUnlocked), [])
@@ -254,6 +256,24 @@ final class PolicyTests: XCTestCase {
         _ = p.handle(.typingAborted)
         XCTAssertEqual(p.rejectedPasswords, 0)
         XCTAssertEqual(p.handle(.spacePressed), [.startScan])
+    }
+}
+
+final class LoneKeyTests: XCTestCase {
+    /// Checks the counter every 80 ms and returns how often a lone key was reported.
+    private func reports(pressesAt times: [Double], until end: Double = 5) -> Int {
+        var detector = LoneKeyDetector(count: 100), fired = 0
+        for i in 0..<Int(end / 0.08) {
+            let t = Double(i) * 0.08
+            if detector.update(count: 100 + UInt32(times.filter { $0 <= t }.count), time: t) { fired += 1 }
+        }
+        return fired
+    }
+    func testOnePressCountsAndTypingDoesNot() {
+        XCTAssertEqual(reports(pressesAt: []), 0)
+        XCTAssertEqual(reports(pressesAt: [1]), 1)
+        XCTAssertEqual(reports(pressesAt: [1, 3]), 2)
+        XCTAssertEqual(reports(pressesAt: [1, 1.2, 1.4, 1.7, 2.0, 2.4]), 0)
     }
 }
 

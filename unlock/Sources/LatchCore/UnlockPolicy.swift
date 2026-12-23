@@ -100,8 +100,19 @@ public struct UnlockPolicy: Equatable, Sendable {
         }
     }
 
+    /// Why a wake or Space press wouldn't start a scan right now. nil when it would.
+    public enum Obstacle: Equatable, Sendable { case notLocked, notArmed, paused, needsNewPassword, gaveUp, busy }
+    public var obstacle: Obstacle? {
+        if !isLocked { return .notLocked }
+        if !isArmed { return .notArmed }
+        if isPaused { return .paused }
+        if needsNewPassword { return .needsNewPassword }
+        if hasGivenUp { return .gaveUp }
+        return phase == .idle ? nil : .busy
+    }
+
     private mutating func tryToScan() -> [Command] {
-        guard isLocked, isArmed, !isPaused, !needsNewPassword, !hasGivenUp, phase == .idle else { return [] }
+        guard obstacle == nil else { return [] }
         phase = .scanning
         return [.startScan]
     }

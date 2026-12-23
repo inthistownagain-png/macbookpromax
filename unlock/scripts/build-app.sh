@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds build/FaceLatch.app. Needs macOS 14 or later and Apple's command line tools.
-#   SIGN_IDENTITY="Apple Development: ..."  keeps permissions across rebuilds (default: ad hoc)
+#   SIGN_IDENTITY="Apple Development: ..."  keeps permissions across rebuilds. If it is not set, an
+#                                           Apple Development certificate is used when there is one.
 #   UNIVERSAL=1                             builds for Apple silicon and Intel (needs Xcode)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,8 +19,11 @@ cp Support/Info.plist "$app/Contents/"
 cp -R Models "$app/Contents/Resources/"
 cp THIRD_PARTY.md "$app/Contents/Resources/"
 
+identity="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1)}"
+[[ -n "$identity" ]] || identity=- # ad hoc: macOS forgets the permissions after each rebuild
+
 # The hardened runtime stops other apps of the same user from reading this app's memory.
 codesign --force --options runtime --entitlements Support/FaceLatch.entitlements \
-  --sign "${SIGN_IDENTITY:--}" "$app"
+  --sign "$identity" "$app"
 codesign --verify --strict "$app"
 echo "Built $PWD/$app"

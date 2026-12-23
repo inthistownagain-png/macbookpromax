@@ -130,8 +130,8 @@ public struct SettingsView: View {
 
     @ViewBuilder private var recent: some View {
         if !model.log.isEmpty {
-            Section("Recent attempts") {
-                ForEach(model.log.prefix(8)) { entry in
+            Section("Recent activity") {
+                ForEach(model.log.prefix(12)) { entry in
                     LabeledContent(entry.text) { Text(entry.date, style: .time) }
                 }
             }

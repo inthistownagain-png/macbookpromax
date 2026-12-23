@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import LatchCore
 
 /// Reads whether this user's screen is locked right now.
 ///
@@ -27,7 +28,10 @@ final class LockMonitor {
     /// Key presses counted by the system when the screen locked.
     private(set) var keyPressesAtLock: UInt32 = 0
 
-    private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+    private var observers: [DistributedObserver] = []
+    private var tokens: [NSObjectProtocol] = []
+    private var activity: NSObjectProtocol?
+    private var loneKey = LoneKeyDetector(count: 0)
     private var timer: Timer?
     private var spaceWasDown = false
     private var displayAsleep = false
@@ -35,36 +39,50 @@ final class LockMonitor {
 
     func start() {
         guard tokens.isEmpty else { return }
-        let distributed = DistributedNotificationCenter.default()
-        let workspace = NSWorkspace.shared.notificationCenter
-        observe(distributed, "com.apple.screenIsLocked") { $0.setLocked(true) }
-        observe(distributed, "com.apple.screenIsUnlocked") { $0.setLocked(false) }
-        observe(distributed, "com.apple.screensaver.didstop") { $0.woke() }
-        observe(workspace, NSWorkspace.screensDidSleepNotification.rawValue) { $0.displayAsleep = true }
-        observe(workspace, NSWorkspace.screensDidWakeNotification.rawValue) { $0.woke() }
-        if SystemLock.isLocked { setLocked(true) }
+        observers = [
+            DistributedObserver("com.apple.screenIsLocked") { [weak self] in self?.setLocked(true) },
+            DistributedObserver("com.apple.screenIsUnlocked") { [weak self] in self?.setLocked(false) },
+            DistributedObserver("com.apple.screensaver.didstop") { [weak self] in self?.woke() },
+        ]
+        observe(NSWorkspace.screensDidSleepNotification) { $0.displayAsleep = true }
+        observe(NSWorkspace.screensDidWakeNotification) { $0.woke() }
+        checkLock()
     }
 
     func stop() {
-        for (center, token) in tokens { center.removeObserver(token) }
+        observers.forEach { $0.cancel() }
+        observers.removeAll()
+        for token in tokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
         tokens.removeAll()
+        endActivity()
         timer?.invalidate(); timer = nil
     }
 
-    private func observe(_ center: NotificationCenter, _ name: String,
-                         _ action: @escaping @MainActor (LockMonitor) -> Void) {
-        let token = center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+    /// Catches a lock or unlock whose notification never arrived. Called every two seconds.
+    func checkLock() { setLocked(SystemLock.isLocked) }
+
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor (LockMonitor) -> Void) {
+        tokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { if let self { action(self) } }
-        }
-        tokens.append((center, token))
+        })
+    }
+
+    private func endActivity() {
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
     }
 
     private func setLocked(_ locked: Bool) {
         guard locked != isLocked else { return }
         isLocked = locked
         timer?.invalidate(); timer = nil
+        endActivity()
         if locked {
+            // Without this, macOS slows a windowless app down so much that key checks are missed.
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching the lock screen")
             keyPressesAtLock = SystemLock.keyPresses
+            loneKey = LoneKeyDetector(count: keyPressesAtLock)
             spaceWasDown = true // ignore a Space that is already held
             // Key events aren't delivered while a password field is active, so the key's
             // state is read instead. It runs only while locked with the display on.
@@ -93,6 +111,7 @@ final class LockMonitor {
         guard !displayAsleep else { return }
         let down = CGEventSource.keyState(.hidSystemState, key: 49)
         defer { spaceWasDown = down }
-        if down, !spaceWasDown { onEvent?(.space) }
+        let lone = loneKey.update(count: SystemLock.keyPresses, time: ProcessInfo.processInfo.systemUptime)
+        if (down && !spaceWasDown) || lone { onEvent?(.space) }
     }
 }

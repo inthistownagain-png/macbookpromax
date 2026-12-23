@@ -17,7 +17,7 @@ lock screen, so it must store that password and be able to read it back.
 
 - Password and faces are sealed together, so nobody can swap in another face without knowing the password.
 - Camera pictures are never saved. The app makes no network requests at all.
-- "Recent attempts" holds only a time and a result, and is gone when the app quits.
+- "Recent activity" holds only a time and a result, and is gone when the app quits.
 - After each launch the app stays off until you confirm with Touch ID or the Mac password.
 
 ## What it checks before typing
