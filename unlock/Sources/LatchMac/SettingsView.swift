@@ -8,6 +8,7 @@ public struct SettingsView: View {
     @State private var testing = false
     @State private var askingPassword = false
     @State private var confirmingErase = false
+    @State private var askedForTyping = false
 
     public init(model: AppModel) { self.model = model }
 
@@ -66,8 +67,19 @@ public struct SettingsView: View {
                     Task { if await !Camera.askForPermission() { openPrivacy("Privacy_Camera") } }
                 }
             }
-            step("Typing", "Accessibility permission, to type your password at the lock screen.", done: model.typingAllowed) {
-                Button("Allow") { if !PasswordTyper.askForPermission() { openPrivacy("Privacy_Accessibility") } }
+            step("Typing", "Lets the app type your password at the lock screen. macOS calls it \(PasswordTyper.settingsName).", done: model.typingAllowed) {
+                Button("Allow") {
+                    askedForTyping = true
+                    PasswordTyper.askForPermission()
+                    openPrivacy("Privacy_Accessibility")
+                }
+            }
+            if !model.typingAllowed, askedForTyping {
+                HStack {
+                    Text(typingHelp).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Restart App") { model.restart() }
+                }
             }
             step("Mac password", model.needsNewPassword ? "The saved password was refused. Enter the current one."
                  : "Encrypted by the Secure Enclave. Never leaves this Mac.",
@@ -148,6 +160,12 @@ public struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var typingHelp: String {
+        let stale = "If FaceLatch is already switched on in that list, remove it with the minus button, add it again with plus, then restart the app."
+        guard PasswordTyper.hasSplitPermission else { return stale }
+        return "Choose Override System Protections. Choose Apps doesn't cover the lock screen. " + stale
     }
 
     private func addFace() {

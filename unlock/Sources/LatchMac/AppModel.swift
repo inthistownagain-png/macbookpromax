@@ -305,6 +305,16 @@ public final class AppModel: ObservableObject {
         refresh()
     }
 
+    /// macOS can remember a missing permission until the app is started again.
+    func restart() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            guard error == nil else { return }
+            Task { @MainActor in NSApp.terminate(nil) }
+        }
+    }
+
     // MARK: Start at login
 
     var startsAtLogin: Bool {

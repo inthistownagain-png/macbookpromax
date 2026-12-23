@@ -5,11 +5,28 @@ import LatchCore
 
 /// Types into the lock screen's password field. Needs the Accessibility permission.
 enum PasswordTyper {
-    static var isAllowed: Bool { AXIsProcessTrusted() }
+    /// Since macOS 27.3, Accessibility can be limited to chosen apps, which doesn't include the
+    /// lock screen. So from there on only the permission to send key presses counts.
+    static var isAllowed: Bool {
+        if CGPreflightPostEventAccess() { return true }
+        return !hasSplitPermission && AXIsProcessTrusted()
+    }
 
-    @discardableResult
-    static func askForPermission() -> Bool {
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    static var hasSplitPermission: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+    }
+
+    /// What the list in System Settings is called on this Mac.
+    static var settingsName: String {
+        if hasSplitPermission { return "System & App Protection Override" }
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return version.majorVersion >= 27 ? "Device Control and Data Access" : "Accessibility"
+    }
+
+    static func askForPermission() {
+        CGRequestPostEventAccess()
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     /// Returns false if anything was off. The lock is checked again before every key press, so

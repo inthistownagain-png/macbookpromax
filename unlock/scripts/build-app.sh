@@ -20,6 +20,9 @@ cp -R Models "$app/Contents/Resources/"
 cp THIRD_PARTY.md "$app/Contents/Resources/"
 
 identity="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1)}"
+if [[ -z "$identity" ]] && security find-certificate -c "FaceLatch Local Signing" >/dev/null 2>&1; then
+  identity="FaceLatch Local Signing" # from scripts/create-signing-identity.sh
+fi
 [[ -n "$identity" ]] || identity=- # ad hoc: macOS forgets the permissions after each rebuild
 
 # The hardened runtime stops other apps of the same user from reading this app's memory.

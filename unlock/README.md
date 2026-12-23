@@ -25,10 +25,14 @@ tools (`xcode-select --install`).
 Then follow the four steps in the window: camera, typing permission, password, face. Use **Test…** to see
 live scores before you rely on it.
 
-A plain build isn't signed with a developer certificate. macOS then forgets the camera and Accessibility
-permissions after every rebuild; remove the old entry in System Settings and allow it again. Setting
-`SIGN_IDENTITY` to an Apple Development certificate avoids that. Giving the app to other people needs a
-Developer ID certificate and notarization.
+Without a certificate, macOS treats every rebuild as a new app: you must allow Camera and Typing again, and
+the old entry in System Settings looks switched on but does nothing (remove it with −). To avoid that, run
+`scripts/create-signing-identity.sh` once, or set `SIGN_IDENTITY` to an Apple Development certificate.
+Giving the app to other people needs a Developer ID certificate and notarization.
+
+The typing permission is called Accessibility up to macOS 26, Device Control and Data Access on 27.0 to 27.2,
+and System & App Protection Override from 27.3. On 27.3, choose **Override System Protections**; Choose Apps
+doesn't cover the lock screen.
 
 To update an existing copy:
 
