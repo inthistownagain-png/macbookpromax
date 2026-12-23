@@ -62,7 +62,7 @@ enum SystemDock {
     }
 
     static func watch(_ pid: pid_t) -> Never {
-        signal(SIGINT, SIG_IGN)
+        for s in [SIGINT, SIGTERM, SIGHUP] { signal(s, SIG_IGN) }
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
         source.setEventHandler { restore(); exit(0) }
         source.resume()

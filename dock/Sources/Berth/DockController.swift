@@ -34,6 +34,7 @@ import DockCore
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.ignoresMouseEvents = true
         glass = Self.makeGlass(cornerRadius: 20)
         let root = NSView()
         panel.contentView = root
@@ -41,6 +42,7 @@ import DockCore
         root.addSubview(view)
         view.autoresizingMask = [.width, .height]
         view.delegate = self
+        view.onMove = { [weak self] in self?.pointerMoved() }
         view.registerForDraggedTypes([.fileURL])
 
         store.changed = { [weak self] in onMain { self?.rebuild() } }
@@ -56,6 +58,7 @@ import DockCore
         }
 
         // The window covers a strip of the screen, so it lets clicks through except over the Dock itself.
+        // These monitors see the pointer elsewhere; the view reports it over the Dock.
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in MainActor.assumeIsolated { self?.pointerMoved() } }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in MainActor.assumeIsolated { self?.pointerMoved() }; return e }) { monitors.append(m) }

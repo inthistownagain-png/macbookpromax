@@ -21,7 +21,7 @@ import DockCore
 
         // Ctrl-C and `kill` also put the macOS Dock back. The watcher covers crashes and force quits.
         for s in [SIGINT, SIGTERM, SIGHUP] {
-            signal(s, SIG_IGN)
+            signal(s) { _ in } // an empty handler, because tools we start would inherit SIG_IGN and ignore being stopped
             let source = DispatchSource.makeSignalSource(signal: s, queue: .main)
             source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
             source.resume()

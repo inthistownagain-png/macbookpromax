@@ -23,6 +23,7 @@ struct TileContent {
 /// Draws the whole Dock and turns mouse events into tile actions.
 final class DockView: NSView {
     weak var delegate: DockViewDelegate?
+    var onMove: () -> Void = {}
     var tiles: [Tile] = []
     var specs: [TileSpec] = []
     var content: [TileContent] = []
@@ -189,6 +190,16 @@ final class DockView: NSView {
     }
 
     // MARK: Mouse
+
+    // A tracking area reports movement even though this window never becomes the active one.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+    override func mouseEntered(with event: NSEvent) { onMove() }
+    override func mouseMoved(with event: NSEvent) { onMove() }
+    override func mouseExited(with event: NSEvent) { onMove() }
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)

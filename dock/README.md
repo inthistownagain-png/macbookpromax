@@ -4,7 +4,7 @@ A Mac app that replaces the macOS Dock with one that has widgets beside your app
 
 ## Build and open
 
-You need a Mac with Xcode 16 or later. Use Xcode 26 to get Liquid Glass on macOS 26; otherwise the Dock uses frosted glass.
+You need a Mac with Xcode 16 or later, or just its Command Line Tools (`xcode-select --install`). Use version 26 to get Liquid Glass on macOS 26; otherwise the Dock uses frosted glass. `swift test` needs the full Xcode.
 
     cd dock
     ./scripts/bundle.sh
