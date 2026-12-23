@@ -1,0 +1,42 @@
+name: Dock
+
+on:
+  pull_request:
+    paths: ["dock/**", ".github/workflows/dock.yml"]
+  push:
+    branches: [main]
+    paths: ["dock/**", ".github/workflows/dock.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dock-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: dock
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the logic
+        run: swift test
+      - name: Build the app
+        run: UNIVERSAL=1 ./scripts/bundle.sh
+      - name: Launch it and check the macOS Dock comes back
+        run: ./scripts/smoke-test.sh "$RUNNER_TEMP/out"
+      - name: Zip
+        run: ditto -c -k --keepParent build/Berth.app "$RUNNER_TEMP/out/Berth.zip"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Berth-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
