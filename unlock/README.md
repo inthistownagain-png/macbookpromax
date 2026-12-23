@@ -8,8 +8,9 @@ Read [SECURITY.md](SECURITY.md) before you use it: it stores your login password
 While the Mac is locked and the display is on, the camera watches for someone to arrive. It then looks for up to
 5 seconds (3 to 10 in Settings). Waking the display, or pressing Space or another key, also starts it. Each of
 the three can be turned off. If it sees a saved, live face, the app types your password and presses Return.
-After you lock the Mac by hand, it ignores you until you have been out of view for 2 seconds. Otherwise it would
-unlock again while you walk away.
+After you lock the Mac by hand, it ignores you for 5 seconds so you can walk away. If you are still in view then,
+it looks for your face and unlocks. With "Even if I stay in front after locking" off, it ignores you until you have
+been out of view for 2 seconds.
 
 An animation at the notch shows the scan and the result. Showing it over the lock screen needs private macOS
 calls that some versions refuse (reported on 27.2.1). There, it plays right after the Mac unlocks. If the
@@ -48,6 +49,7 @@ These need a real Mac with a person in front of it, so no automated test covers 
 - [ ] The camera starts while the Mac is locked
 - [ ] The password reaches the lock screen and Return submits it
 - [ ] Space at the lock screen starts a scan
+- [ ] Staying in front after locking starts a scan after 5 seconds, and walking away doesn't
 - [ ] Waking from sleep, and from the screen saver, starts a scan
 - [ ] A blink or a small head turn is noticed within 5 seconds
 - [ ] A photo of you on a phone is refused, on every strictness

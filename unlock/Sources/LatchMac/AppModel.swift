@@ -25,6 +25,8 @@ public final class AppModel: ObservableObject {
             policy.watchWhileLocked = watchWhileLocked
         }
     }
+    /// Also look when the person who locked the Mac stays in front of it.
+    @Published var scanWhenStaying: Bool { didSet { defaults.set(scanWhenStaying, forKey: "scanWhenStaying") } }
     @Published var showsAnimation: Bool { didSet { defaults.set(showsAnimation, forKey: "showsAnimation") } }
     @Published var isPaused: Bool { didSet { defaults.set(isPaused, forKey: "isPaused"); policy.isPaused = isPaused } }
 
@@ -65,12 +67,14 @@ public final class AppModel: ObservableObject {
         self.defaults = defaults
         scanner = Scanner(models: models)
         defaults.register(defaults: ["strictness": Strictness.standard.rawValue, "scanSeconds": 5.0,
-                                     "scanOnWake": true, "scanOnSpace": true, "showsAnimation": true, "watchWhileLocked": true])
+                                     "scanOnWake": true, "scanOnSpace": true, "showsAnimation": true, "watchWhileLocked": true,
+                                     "scanWhenStaying": true])
         strictness = Strictness(rawValue: defaults.string(forKey: "strictness") ?? "") ?? .standard
         scanSeconds = min(max(defaults.double(forKey: "scanSeconds"), 3), 10)
         scanOnWake = defaults.bool(forKey: "scanOnWake")
         scanOnSpace = defaults.bool(forKey: "scanOnSpace")
         watchWhileLocked = defaults.bool(forKey: "watchWhileLocked")
+        scanWhenStaying = defaults.bool(forKey: "scanWhenStaying")
         showsAnimation = defaults.bool(forKey: "showsAnimation")
         isPaused = defaults.bool(forKey: "isPaused")
         policy = UnlockPolicy(rejectedPasswords: defaults.integer(forKey: "rejectedPasswords"))
@@ -192,10 +196,11 @@ public final class AppModel: ObservableObject {
             isWatching = true
             let away = alreadyAway
             alreadyAway = false
-            scanner.waitForSomeone(alreadyAway: away, arrived: { [weak self] in
+            let stayTime = scanWhenStaying ? PresenceGate.defaultStayTime : nil
+            scanner.waitForSomeone(alreadyAway: away, stayTime: stayTime, arrived: { [weak self] in
                 guard let self else { return }
                 isWatching = false
-                note("Someone came into view, looking for a face")
+                note("Someone is in view, looking for a match")
                 send(.faceAppeared)
             }, failed: { [weak self] message in
                 guard let self else { return }

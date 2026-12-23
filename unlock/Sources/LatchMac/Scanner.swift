@@ -73,11 +73,11 @@ final class Scanner {
     }
 
     /// Keeps the camera on and reports once when someone arrives. See `PresenceGate`.
-    func waitForSomeone(alreadyAway: Bool, arrived: @escaping @MainActor () -> Void,
+    func waitForSomeone(alreadyAway: Bool, stayTime: Double?, arrived: @escaping @MainActor () -> Void,
                         failed: @escaping @MainActor (String) -> Void) {
         let work = work
         begin(frame: { pixels, time, report in
-            if work.someoneArrived(pixels, time, alreadyAway) { report { _ in arrived() } }
+            if work.someoneArrived(pixels, time, alreadyAway, stayTime) { report { _ in arrived() } }
         }, failed: failed)
     }
 
@@ -149,11 +149,11 @@ final class Scanner {
 
         func analyze(_ pixels: CVPixelBuffer) throws -> FaceAnalyzer.Result? { try analyzer?.analyze(pixels) }
 
-        func someoneArrived(_ pixels: CVPixelBuffer, _ time: Double, _ alreadyAway: Bool) -> Bool {
+        func someoneArrived(_ pixels: CVPixelBuffer, _ time: Double, _ alreadyAway: Bool, _ stayTime: Double?) -> Bool {
             // Five looks a second are enough and keep the Mac cool.
             guard time - lastLook >= 0.2 else { return false }
             lastLook = time
-            var gate = self.gate ?? PresenceGate(alreadyAway: alreadyAway)
+            var gate = self.gate ?? PresenceGate(alreadyAway: alreadyAway, stayTime: stayTime)
             defer { self.gate = gate }
             return gate.update(faceVisible: FaceAnalyzer.seesFace(pixels), time: time)
         }

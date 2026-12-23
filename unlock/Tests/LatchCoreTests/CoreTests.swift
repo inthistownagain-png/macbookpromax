@@ -261,8 +261,8 @@ final class PolicyTests: XCTestCase {
 
 final class PresenceTests: XCTestCase {
     /// Looks five times a second. Returns the times at which a scan would start.
-    private func starts(away: Bool = false, faceDuring spans: [ClosedRange<Double>], until end: Double = 20) -> [Double] {
-        var gate = PresenceGate(alreadyAway: away), out: [Double] = []
+    private func starts(away: Bool = false, stay: Double? = nil, faceDuring spans: [ClosedRange<Double>], until end: Double = 20) -> [Double] {
+        var gate = PresenceGate(alreadyAway: away, stayTime: stay), out: [Double] = []
         for i in 0..<Int(end * 5) {
             let t = Double(i) / 5
             if gate.update(faceVisible: spans.contains { $0.contains(t) }, time: t) { out.append(t) }
@@ -276,6 +276,12 @@ final class PresenceTests: XCTestCase {
     func testComingBackStartsOneScan() {
         XCTAssertEqual(starts(faceDuring: [0...3, 8...20]), [8])
         XCTAssertEqual(starts(faceDuring: [5...8, 12...20]), [5, 12])
+    }
+    func testStayingCountsAfterAWhileWhenAllowed() {
+        XCTAssertEqual(starts(stay: 5, faceDuring: [0...20], until: 9), [5])
+        XCTAssertEqual(starts(stay: 5, faceDuring: [0...4.5]), [], "walking away in time keeps it locked")
+        XCTAssertEqual(starts(stay: 5, faceDuring: [0...1, 3.4...4]), [3.4], "coming back still counts at once")
+        XCTAssertEqual(starts(away: true, stay: 5, faceDuring: [0...20], until: 4), [0])
     }
     func testWakingTheDisplayCountsAsArriving() {
         XCTAssertEqual(starts(away: true, faceDuring: [0...20]), [0])

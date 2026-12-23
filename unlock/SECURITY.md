@@ -38,6 +38,8 @@ a new one. It also stops looking when someone types at the lock screen.
 - **With "Whenever the Mac is locked" on, nobody has to touch the Mac to unlock it.** If you come back into view
   within reach of the camera, it unlocks even if you didn't mean to. The camera and its light stay on while the
   Mac is locked and the display is awake. Turn it off to require a key press instead.
+- **With "Even if I stay in front after locking" on, a lock only holds if you leave.** If you lock the Mac and are
+  still facing it 5 seconds later, it unlocks again. Turn it off if you lock the Mac while staying at your desk.
 - **A good video, a 3D mask, a twin or a close lookalike may get in.** A webcam has no depth sensor.
 - **Someone can hold the Mac up to your face.** Closed eyes are refused, but the app doesn't check
   that you are looking at the screen or want to unlock it.
