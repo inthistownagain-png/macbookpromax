@@ -14,7 +14,7 @@ enum PasswordTyper {
 
     /// Returns false if anything was off. The lock is checked again before every key press, so
     /// the password can't end up in another app if the Mac unlocks halfway through.
-    static func type(_ secret: SecretBytes, clearing keyPresses: Int,
+    static func send(_ secret: SecretBytes, clearing keyPresses: Int,
                      isLocked: () -> Bool = { SystemLock.isLocked }) -> Bool {
         guard isAllowed, isLocked(), let source = CGEventSource(stateID: .hidSystemState) else { return false }
 

@@ -32,21 +32,23 @@ final class Scanner {
     /// Looks for a saved face for up to `seconds`, counted from the first camera frame.
     /// With `keepGoing`, it reports live values and doesn't stop at the first match.
     func scan(faces: [SavedFace], strictness: Strictness, seconds: Double, keepGoing: Bool = false,
-              live: ((Live) -> Void)? = nil, finished: @escaping (Outcome) -> Void) {
-        begin { [work] pixels, time, report in
-            // Everything here runs on the camera queue.
+              live: @escaping @MainActor (Live) -> Void = { _ in },
+              finished: @escaping @MainActor (Outcome) -> Void) {
+        let work = work
+        let mine = begin(frame: { pixels, time, report in
+            // This runs on the camera queue.
             let outcome: Outcome?
             do { outcome = try work.step(pixels, time, faces, strictness, seconds, keepGoing) }
             catch { outcome = .failed(error.localizedDescription) }
             let now = work.live
             report { scanner in
-                if let now { live?(now) }
+                if let now { live(now) }
                 if let outcome { scanner.stop(); finished(outcome) }
             }
-        } failed: { finished(.failed($0)) }
+        }, failed: { finished(.failed($0)) })
         // Safety net if the camera starts but never sends a frame.
-        let mine = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 6) { [weak self] in
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds + 6))
             guard let self, self.token == mine else { return }
             self.stop()
             finished(.failed("The camera sent no picture."))
@@ -54,16 +56,18 @@ final class Scanner {
     }
 
     /// Passes every analyzed frame on, for enrolment.
-    func watch(_ onFrame: @escaping (FaceAnalyzer.Result?, Double) -> Void, failed: @escaping (String) -> Void) {
-        begin { [work] pixels, time, report in
-            let result = Swift.Result { try work.analyze(pixels) }
-            report { scanner in
-                switch result {
-                case .success(let r): onFrame(r, time)
-                case .failure(let e): scanner.stop(); failed(e.localizedDescription)
-                }
+    func watch(_ onFrame: @escaping @MainActor (FaceAnalyzer.Result?, Double) -> Void,
+               failed: @escaping @MainActor (String) -> Void) {
+        let work = work
+        begin(frame: { pixels, time, report in
+            do {
+                let result = try work.analyze(pixels)
+                report { _ in onFrame(result, time) }
+            } catch {
+                let message = error.localizedDescription
+                report { $0.stop(); failed(message) }
             }
-        } failed: { failed($0) }
+        }, failed: failed)
     }
 
     func stop() {
@@ -71,41 +75,33 @@ final class Scanner {
         camera.stop()
     }
 
-    private typealias Report = (@escaping @MainActor (Scanner) -> Void) -> Void
+    private typealias Report = @Sendable (@escaping @MainActor @Sendable (Scanner) -> Void) -> Void
 
-    private func begin(_ frame: @escaping (CVPixelBuffer, Double, @escaping Report) -> Void,
-                       failed: @escaping (String) -> Void) {
+    /// Starts the camera and returns a token that is valid until the scan is stopped.
+    @discardableResult
+    private func begin(frame: @escaping @Sendable (CVPixelBuffer, Double, Report) -> Void,
+                       failed: @escaping @MainActor (String) -> Void) -> Int {
         token += 1
         let mine = token, models = models, work = work
         // Results of a scan that was stopped meanwhile are dropped.
         let report: Report = { [weak self] action in
-            nonisolated(unsafe) let action = action
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.token == mine else { return }
-                    action(self)
-                }
+            Task { @MainActor in
+                guard let self, self.token == mine else { return }
+                action(self)
             }
         }
-        nonisolated(unsafe) let failed = failed
-        nonisolated(unsafe) let reportFailure = report
-        var ready = false
         camera.start({ pixels, time in
-            if !ready {
-                ready = true
-                work.reset()
-                do { try work.load(models) }
-                catch {
-                    let message = error.localizedDescription
-                    report { $0.stop(); failed(message) }
-                    return
-                }
+            do {
+                if try work.prepare(for: mine, models) { frame(pixels, time, report) }
+            } catch {
+                let message = error.localizedDescription
+                report { $0.stop(); failed(message) }
             }
-            frame(pixels, time, report)
         }, failed: { error in
             let message = error.localizedDescription
-            reportFailure { $0.stop(); failed(message) }
+            report { $0.stop(); failed(message) }
         })
+        return mine
     }
 
     /// State owned by the camera queue. `load` is also called while warming up, so it locks.
@@ -114,6 +110,8 @@ final class Scanner {
         private var analyzer: FaceAnalyzer?
         private var session: ScanSession?
         private var firstFrame: Double?
+        private var current = 0
+        private var usable = false
         private(set) var live: Live?
 
         func load(_ folder: URL) throws {
@@ -121,7 +119,17 @@ final class Scanner {
             if analyzer == nil { analyzer = try FaceAnalyzer(models: folder) }
         }
 
-        func reset() { session = nil; firstFrame = nil; live = nil }
+        /// Clears the previous scan and loads the models. False once this scan has ended in an error.
+        func prepare(for scan: Int, _ folder: URL) throws -> Bool {
+            if current != scan {
+                current = scan
+                session = nil; firstFrame = nil; live = nil
+                usable = false
+                try load(folder)
+                usable = true
+            }
+            return usable
+        }
 
         func analyze(_ pixels: CVPixelBuffer) throws -> FaceAnalyzer.Result? { try analyzer?.analyze(pixels) }
 

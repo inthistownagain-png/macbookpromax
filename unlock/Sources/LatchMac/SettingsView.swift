@@ -13,98 +13,12 @@ public struct SettingsView: View {
 
     public var body: some View {
         Form {
-            Section {
-                HStack(spacing: 14) {
-                    Image(systemName: model.isReady ? "lock.open.fill" : "lock.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(model.isReady ? Color.green : Color.secondary)
-                        .frame(width: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.statusText).font(.headline)
-                        Text("A convenience, not a security upgrade. A good video or a lookalike may get in.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if model.hasVault, !model.isArmed, !model.needsNewPassword {
-                        Button("Turn On") { Task { await model.arm() } }.disabled(model.isBusy)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            Section("Setup") {
-                step("Camera", "Sees your face while the Mac is locked.", done: model.cameraAllowed) {
-                    Button("Allow") {
-                        Task { if await !Camera.askForPermission() { openPrivacy("Privacy_Camera") } }
-                    }
-                }
-                step("Typing", "Accessibility permission, to type your password at the lock screen.", done: model.typingAllowed) {
-                    Button("Allow") { if !PasswordTyper.askForPermission() { openPrivacy("Privacy_Accessibility") } }
-                }
-                step("Mac password", model.needsNewPassword ? "The saved password was refused. Enter the current one."
-                     : "Encrypted by the Secure Enclave. Never leaves this Mac.",
-                     done: model.hasVault && !model.needsNewPassword) {
-                    Button("Enter…") { askingPassword = true }
-                }
-                step("Face", model.isArmed ? "Takes about 20 seconds." : "Save the password first, or turn face unlock on.",
-                     done: !model.faces.isEmpty) {
-                    Button("Add…") { addFace() }.disabled(!model.isArmed || !model.cameraAllowed)
-                }
-            }
-
-            if model.isArmed, !model.faces.isEmpty {
-                Section("Saved faces") {
-                    ForEach(model.faces) { face in
-                        HStack {
-                            Text(face.name)
-                            Spacer()
-                            Button("Remove") { Task { await model.removeFace(face) } }
-                        }
-                    }
-                    HStack {
-                        Button("Add Another Look…") { addFace() }
-                            .disabled(model.faces.count >= AppModel.maximumFaces)
-                        Button("Test…") { testing = true }
-                    }
-                    Text("Anyone whose face you add can unlock this Mac. Each extra face also makes a wrong match a little more likely.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Unlocking") {
-                Picker("Strictness", selection: $model.strictness) {
-                    Text("Relaxed").tag(Strictness.relaxed)
-                    Text("Standard").tag(Strictness.standard)
-                    Text("Strict").tag(Strictness.strict)
-                }
-                .pickerStyle(.segmented)
-                Text(model.strictness.summary).font(.callout).foregroundStyle(.secondary)
-                LabeledContent("Look for") {
-                    Stepper("\(Int(model.scanSeconds)) seconds", value: $model.scanSeconds, in: 3...10, step: 1)
-                }
-                Toggle("When the display wakes", isOn: $model.scanOnWake)
-                Toggle("When I press Space at the lock screen", isOn: $model.scanOnSpace)
-                Toggle("Start at login", isOn: Binding(get: { model.startsAtLogin }, set: { model.startsAtLogin = $0 }))
-                Toggle("Pause face unlock", isOn: $model.isPaused)
-            }
-
-            if !model.log.isEmpty {
-                Section("Recent attempts") {
-                    ForEach(model.log.prefix(8)) { entry in
-                        LabeledContent(entry.text) { Text(entry.date, style: .time) }
-                    }
-                }
-            }
-
-            if model.hasVault {
-                Section {
-                    HStack {
-                        Button("Change Password…") { askingPassword = true }
-                        Spacer()
-                        Button("Erase Everything…", role: .destructive) { confirmingErase = true }
-                    }
-                }
-            }
+            header
+            setup
+            savedFaces
+            unlocking
+            recent
+            management
         }
         .formStyle(.grouped)
         .frame(minWidth: 520, idealWidth: 540, minHeight: 560, idealHeight: 720)
@@ -124,6 +38,111 @@ public struct SettingsView: View {
         }
     }
 
+    @ViewBuilder private var header: some View {
+        Section {
+            HStack(spacing: 14) {
+                Image(systemName: model.isReady ? "lock.open.fill" : "lock.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(model.isReady ? Color.green : Color.secondary)
+                    .frame(width: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.statusText).font(.headline)
+                    Text("A convenience, not a security upgrade. A good video or a lookalike may get in.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if model.hasVault, !model.isArmed, !model.needsNewPassword {
+                    Button("Turn On") { Task { await model.arm() } }.disabled(model.isBusy)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder private var setup: some View {
+        Section("Setup") {
+            step("Camera", "Sees your face while the Mac is locked.", done: model.cameraAllowed) {
+                Button("Allow") {
+                    Task { if await !Camera.askForPermission() { openPrivacy("Privacy_Camera") } }
+                }
+            }
+            step("Typing", "Accessibility permission, to type your password at the lock screen.", done: model.typingAllowed) {
+                Button("Allow") { if !PasswordTyper.askForPermission() { openPrivacy("Privacy_Accessibility") } }
+            }
+            step("Mac password", model.needsNewPassword ? "The saved password was refused. Enter the current one."
+                 : "Encrypted by the Secure Enclave. Never leaves this Mac.",
+                 done: model.hasVault && !model.needsNewPassword) {
+                Button("Enter…") { askingPassword = true }
+            }
+            step("Face", model.isArmed ? "Takes about 20 seconds." : "Save the password first, or turn face unlock on.",
+                 done: !model.faces.isEmpty) {
+                Button("Add…") { addFace() }.disabled(!model.isArmed || !model.cameraAllowed)
+            }
+        }
+    }
+
+    @ViewBuilder private var savedFaces: some View {
+        if model.isArmed, !model.faces.isEmpty {
+            Section("Saved faces") {
+                ForEach(model.faces) { face in
+                    HStack {
+                        Text(face.name)
+                        Spacer()
+                        Button("Remove") { Task { await model.removeFace(face) } }
+                    }
+                }
+                HStack {
+                    Button("Add Another Look…") { addFace() }
+                        .disabled(model.faces.count >= AppModel.maximumFaces)
+                    Button("Test…") { testing = true }
+                }
+                Text("Anyone whose face you add can unlock this Mac. Each extra face also makes a wrong match a little more likely.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var unlocking: some View {
+        Section("Unlocking") {
+            Picker("Strictness", selection: $model.strictness) {
+                Text("Relaxed").tag(Strictness.relaxed)
+                Text("Standard").tag(Strictness.standard)
+                Text("Strict").tag(Strictness.strict)
+            }
+            .pickerStyle(.segmented)
+            Text(model.strictness.summary).font(.callout).foregroundStyle(.secondary)
+            LabeledContent("Look for") {
+                Stepper("\(Int(model.scanSeconds)) seconds", value: $model.scanSeconds, in: 3...10, step: 1)
+            }
+            Toggle("When the display wakes", isOn: $model.scanOnWake)
+            Toggle("When I press Space at the lock screen", isOn: $model.scanOnSpace)
+            Toggle("Start at login", isOn: Binding(get: { model.startsAtLogin }, set: { model.startsAtLogin = $0 }))
+            Toggle("Pause face unlock", isOn: $model.isPaused)
+        }
+    }
+
+    @ViewBuilder private var recent: some View {
+        if !model.log.isEmpty {
+            Section("Recent attempts") {
+                ForEach(model.log.prefix(8)) { entry in
+                    LabeledContent(entry.text) { Text(entry.date, style: .time) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var management: some View {
+        if model.hasVault {
+            Section {
+                HStack {
+                    Button("Change Password…") { askingPassword = true }
+                    Spacer()
+                    Button("Erase Everything…", role: .destructive) { confirmingErase = true }
+                }
+            }
+        }
+    }
+
     private func addFace() {
         Task { if await model.confirmFaceChange() { enrolling = true } }
     }
@@ -132,7 +151,8 @@ public struct SettingsView: View {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
     }
 
-    private func step(_ title: String, _ detail: String, done: Bool, @ViewBuilder action: () -> some View) -> some View {
+    private func step<Action: View>(_ title: String, _ detail: String, done: Bool,
+                                    @ViewBuilder action: () -> Action) -> some View {
         HStack(spacing: 12) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(done ? Color.green : Color.secondary)
@@ -314,16 +334,28 @@ struct TestView: View {
 struct CameraPreview: NSViewRepresentable {
     let session: AVCaptureSession
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        let layer = AVCaptureVideoPreviewLayer(session: session)
-        layer.videoGravity = .resizeAspectFill
-        layer.backgroundColor = NSColor.black.cgColor
-        // Like a mirror, which is what people expect.
-        layer.transform = CATransform3DMakeScale(-1, 1, 1)
-        view.wantsLayer = true
-        view.layer = layer
-        return view
+    final class PreviewView: NSView {
+        let preview: AVCaptureVideoPreviewLayer
+
+        init(session: AVCaptureSession) {
+            preview = AVCaptureVideoPreviewLayer(session: session)
+            super.init(frame: .zero)
+            wantsLayer = true
+            preview.videoGravity = .resizeAspectFill
+            preview.backgroundColor = NSColor.black.cgColor
+            // Like a mirror, which is what people expect.
+            preview.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1))
+            layer?.addSublayer(preview)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            preview.bounds = bounds
+            preview.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
     }
-    func updateNSView(_ view: NSView, context: Context) {}
+
+    func makeNSView(context: Context) -> PreviewView { PreviewView(session: session) }
+    func updateNSView(_ view: PreviewView, context: Context) {}
 }

@@ -32,7 +32,7 @@ final class ModelTests: XCTestCase {
 
 final class SafetyTests: XCTestCase {
     func testNothingIsTypedWhenTheMacIsNotLocked() {
-        XCTAssertFalse(PasswordTyper.type(SecretBytes("must never appear"), clearing: 0, isLocked: { false }))
+        XCTAssertFalse(PasswordTyper.send(SecretBytes("must never appear"), clearing: 0, isLocked: { false }))
     }
     func testThisSessionReadsAsUnlocked() { XCTAssertFalse(SystemLock.isLocked) }
     func testSecretBytes() {

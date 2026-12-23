@@ -9,7 +9,7 @@ enum SystemLock {
     static var isLocked: Bool {
         guard let info = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
         // With fast user switching, only the session on the screen may type.
-        guard (info[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue ?? false else { return false }
+        guard (info["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue ?? false else { return false }
         return (info["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false
     }
 
@@ -81,7 +81,8 @@ final class LockMonitor {
     private func woke() {
         displayAsleep = false
         // The wake and lock notifications can arrive in either order.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
             guard let self else { return }
             if SystemLock.isLocked, !self.isLocked { self.setLocked(true) }
             if self.isLocked { self.onEvent?(.woke) }

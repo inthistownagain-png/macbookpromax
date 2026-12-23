@@ -166,7 +166,7 @@ public final class AppModel: ObservableObject {
         let typed = Int(SystemLock.keyPresses &- monitor.keyPressesAtLock)
         Task {
             let sent = await Task.detached(priority: .userInitiated) {
-                PasswordTyper.type(password, clearing: typed)
+                PasswordTyper.send(password, clearing: typed)
             }.value
             guard sent else {
                 note("Matched, but the password wasn't typed")
@@ -289,8 +289,9 @@ public final class AppModel: ObservableObject {
         get { SMAppService.mainApp.status == .enabled }
         set {
             objectWillChange.send()
-            do { newValue ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() }
-            catch { problem = error.localizedDescription }
+            do {
+                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch { problem = error.localizedDescription }
         }
     }
 }

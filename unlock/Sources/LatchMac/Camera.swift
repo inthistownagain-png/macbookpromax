@@ -38,9 +38,8 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
             ?? usable.first { $0.transportType == code("usb ") }
     }
 
-    func start(_ handler: @escaping (CVPixelBuffer, Double) -> Void,
+    func start(_ handler: @escaping @Sendable (CVPixelBuffer, Double) -> Void,
                failed: @escaping @Sendable (Error) -> Void) {
-        nonisolated(unsafe) let handler = handler
         queue.async { [self] in
             generation += 1
             self.handler = handler
