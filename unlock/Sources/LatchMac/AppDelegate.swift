@@ -26,7 +26,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         updateIcon()
         installEditMenu()
         model.start()
-        if !model.hasVault { openSettings() }
+        // Stay quiet only when macOS started the app at login and everything is in place.
+        if !startedAtLogin || !model.hasVault || !model.cameraAllowed || !model.typingAllowed { openSettings() }
+    }
+
+    private var startedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
