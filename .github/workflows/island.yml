@@ -1,0 +1,38 @@
+name: Island
+on:
+  pull_request:
+    paths: ["island/**", ".github/workflows/island.yml"]
+  push:
+    branches: ["main"]
+    paths: ["island/**", ".github/workflows/island.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: island-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: island
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test
+      - run: scripts/build-app.sh
+      - name: Stays running for ten seconds
+        run: |
+          dist/Islet.app/Contents/MacOS/Islet & pid=$!
+          sleep 10
+          kill -0 "$pid"
+          screencapture -x dist/screen.png || true
+          kill "$pid"
+      - run: ditto -c -k --keepParent dist/Islet.app dist/Islet.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Islet
+          path: |
+            island/dist/Islet.zip
+            island/dist/screen.png
