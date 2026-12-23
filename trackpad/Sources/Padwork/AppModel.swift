@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import PadCore
 
 /// Settings and live status, shared by the controller and the windows.

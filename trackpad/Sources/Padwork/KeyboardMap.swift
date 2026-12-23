@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import Foundation
 import PadCore
 
 /// Finds which physical key types a character on the current keyboard layout,

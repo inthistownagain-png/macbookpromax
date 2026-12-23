@@ -9,7 +9,7 @@ Hold Right ⌘ and the trackpad becomes a control pad. Let go and it is a trackp
 
 ## Build and run
 
-Needs macOS 14 or later and Xcode 15 or later.
+Needs macOS 14 or later and Apple's Command Line Tools (`xcode-select --install`). Running the tests needs Xcode.
 
 ```sh
 ./build-app.sh
