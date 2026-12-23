@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds dist/Islet.app. Needs a Mac with Xcode 16 or later.
+# Builds dist/Islet.app. Needs a Mac with Xcode 16 or later, or its Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release --product Islet

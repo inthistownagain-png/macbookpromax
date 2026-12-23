@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        FileManager.default.changeCurrentDirectoryPath(NSHomeDirectory()) // the Terminal tab starts here
+        _ = FileManager.default.changeCurrentDirectoryPath(NSHomeDirectory()) // the Terminal tab starts here
         model = AppModel(geometry: IslandController.currentGeometry())
         controller = IslandController(model: model)
         model.start()

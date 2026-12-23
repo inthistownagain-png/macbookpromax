@@ -4,7 +4,7 @@ A Mac app that turns the notch into a small panel. Macs without a notch get a bl
 
 ## Build and run
 
-Needs macOS 14 or later, and Xcode 16 or later to build.
+Needs macOS 14 or later. To build it you need Xcode 16 or later, or its Command Line Tools (`xcode-select --install`). `swift test` needs the full Xcode.
 
 ```
 cd island
