@@ -116,6 +116,13 @@ public struct SettingsView: View {
             }
             Toggle("When the display wakes", isOn: $model.scanOnWake)
             Toggle("When I press Space at the lock screen", isOn: $model.scanOnSpace)
+            if model.canStartScan {
+                Text("Locking the Mac doesn't start a scan by itself, because you'd still be in front of it.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text("Turn on at least one of these two. Otherwise the app never looks for your face.")
+                    .font(.callout).foregroundStyle(.red)
+            }
             Toggle("Start at login", isOn: Binding(get: { model.startsAtLogin }, set: { model.startsAtLogin = $0 }))
             Toggle("Pause face unlock", isOn: $model.isPaused)
         }

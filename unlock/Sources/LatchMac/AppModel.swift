@@ -66,13 +66,18 @@ public final class AppModel: ObservableObject {
 
     var isReady: Bool {
         cameraAllowed && typingAllowed && isArmed && !faces.isEmpty && !needsNewPassword && !isPaused
+            && canStartScan
     }
+
+    /// With both off, nothing ever makes the camera look.
+    var canStartScan: Bool { scanOnWake || scanOnSpace }
 
     public var statusText: String {
         if needsNewPassword { return "Enter your new Mac password" }
         if !hasVault || !cameraAllowed || !typingAllowed || (isArmed && faces.isEmpty) { return "Setup isn't finished" }
         if !isArmed { return "Off until you turn it on with Touch ID" }
-        return isPaused ? "Paused" : "Ready"
+        if isPaused { return "Paused" }
+        return canStartScan ? "Ready" : "Off: nothing starts a scan"
     }
 
     // MARK: Start

@@ -12,6 +12,11 @@ final class ScreenshotTests: XCTestCase {
         let model = AppModel(models: modelFolder, store: VaultStore(service: "app.facelatch.tests.none"), defaults: defaults)
         XCTAssertEqual(model.statusText, "Setup isn't finished")
         XCTAssertFalse(model.isReady)
+        XCTAssertTrue(model.canStartScan, "a new install must look on wake and on Space")
+        model.scanOnWake = false
+        model.scanOnSpace = false
+        XCTAssertFalse(model.canStartScan)
+        model.scanOnSpace = true
 
         let host = NSHostingView(rootView: SettingsView(model: model))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
