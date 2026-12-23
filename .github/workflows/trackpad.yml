@@ -1,0 +1,61 @@
+name: Trackpad
+
+on:
+  pull_request:
+    paths: ["trackpad/**", ".github/workflows/trackpad.yml"]
+  push:
+    branches: [main]
+    paths: ["trackpad/**", ".github/workflows/trackpad.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trackpad-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: trackpad
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          mkdir -p "$PADWORK_SNAPSHOTS"
+          swift test
+        env:
+          PADWORK_SNAPSHOTS: ${{ runner.temp }}/snapshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: snapshots
+          path: ${{ runner.temp }}/snapshots
+          if-no-files-found: ignore
+
+  app:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: trackpad
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: UNIVERSAL=1 ./build-app.sh
+      - name: Check that it starts
+        run: |
+          codesign --verify --strict build/Padwork.app
+          lipo -info build/Padwork.app/Contents/MacOS/Padwork
+          build/Padwork.app/Contents/MacOS/Padwork & pid=$!
+          sleep 8
+          kill -0 "$pid" && kill "$pid"
+      - name: Zip
+        run: ditto -c -k --keepParent build/Padwork.app Padwork.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Padwork
+          path: trackpad/Padwork.zip
