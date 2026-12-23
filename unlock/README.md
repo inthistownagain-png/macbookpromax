@@ -1,0 +1,61 @@
+# FaceLatch (working name)
+
+A menu bar app for macOS 14 and later that unlocks your Mac when it recognizes your face.
+Read [SECURITY.md](SECURITY.md) before you use it: it stores your login password.
+
+## How it works
+
+When the display wakes, or you press Space at the lock screen, the camera looks for up to 5 seconds
+(3 to 10 in Settings). If it sees a saved, live face, the app types your password and presses Return.
+Locking the Mac by hand doesn't start a scan, because you are still in front of it.
+
+Nothing can be shown over the lock screen, so there is no on-screen hint. Look at the camera, then blink
+or turn your head slightly.
+
+## Build and run
+
+Needs a Mac with a Secure Enclave (Apple silicon, or Intel with a T2 chip) and Apple's command line
+tools (`xcode-select --install`).
+
+    cd unlock
+    scripts/build-app.sh
+    cp -R build/FaceLatch.app /Applications/
+    open /Applications/FaceLatch.app
+
+Then follow the four steps in the window: camera, typing permission, password, face. Use **Test…** to see
+live scores before you rely on it.
+
+A plain build isn't signed with a developer certificate. macOS then forgets the camera and Accessibility
+permissions after every rebuild; remove the old entry in System Settings and allow it again. Setting
+`SIGN_IDENTITY` to an Apple Development certificate avoids that. Giving the app to other people needs a
+Developer ID certificate and notarization.
+
+## First test on a Mac
+
+These need a real Mac with a person in front of it, so no automated test covers them:
+
+- [ ] The camera starts while the Mac is locked
+- [ ] The password reaches the lock screen and Return submits it
+- [ ] Space at the lock screen starts a scan
+- [ ] Waking from sleep, and from the screen saver, starts a scan
+- [ ] A blink or a small head turn is noticed within 5 seconds
+- [ ] A photo of you on a phone is refused, on every strictness
+- [ ] Typing the password by hand stops the scan
+- [ ] Touch ID appears once after launch, and saving a face afterwards works
+
+For the first tries, keep another way in (Touch ID or your password) ready.
+
+## Layout
+
+| Folder | Contents |
+| --- | --- |
+| `Sources/LatchCore` | Matching, liveness, lockout rules and encryption. No Mac interface code. |
+| `Sources/LatchMac` | Camera, Vision and Core ML, lock screen, keychain, windows |
+| `Models` | Three converted open models, see [THIRD_PARTY.md](THIRD_PARTY.md) |
+| `scripts` | App build, model conversion, test photo download |
+
+    swift test    # the photo tests are skipped unless scripts/fetch-test-photos.py was run
+
+## Not in this version
+
+Hints on the lock screen, several user accounts, automatic updates, licensing, and a final name and icon.

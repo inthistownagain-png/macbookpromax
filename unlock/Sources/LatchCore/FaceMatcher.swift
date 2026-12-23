@@ -31,8 +31,10 @@ public struct SavedFace: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var samples: [[Float]]
-    public init(id: UUID = UUID(), name: String, samples: [[Float]]) {
-        self.id = id; self.name = name; self.samples = samples.compactMap(FaceMatcher.normalized)
+    /// How open this person's eyes were when saved, to tell later whether they are awake.
+    public var eyeOpenness: Double
+    public init(id: UUID = UUID(), name: String, samples: [[Float]], eyeOpenness: Double = 0) {
+        self.id = id; self.name = name; self.eyeOpenness = eyeOpenness; self.samples = samples.compactMap(FaceMatcher.normalized)
     }
 }
 
@@ -58,7 +60,9 @@ public enum FaceMatcher {
         return (best[0] + best[1]) / 2
     }
 
-    public static func bestScore(_ embedding: [Float], in faces: [SavedFace]) -> Float {
-        faces.map { score(embedding, against: $0) }.max() ?? -1
+    /// The closest saved face and its score.
+    public static func best(_ embedding: [Float], in faces: [SavedFace]) -> (score: Float, face: SavedFace?) {
+        faces.map { (score: score(embedding, against: $0), face: Optional($0)) }
+            .max { $0.score < $1.score } ?? (-1, nil)
     }
 }

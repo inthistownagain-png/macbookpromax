@@ -195,6 +195,7 @@ struct EnrolmentView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var guide = EnrolmentGuide()
     @State private var samples: [[Float]] = []
+    @State private var eyeOpenness = 0.0
     @State private var name = ""
     @State private var faceVisible = false
     @State private var message: String?
@@ -248,6 +249,7 @@ struct EnrolmentView: View {
                 message = "The pictures didn't look like one person. Check the light and try again."
                 return
             }
+            if samples.isEmpty { eyeOpenness = result.landmarks.eyeOpenness } // looking straight
             samples.append(sample)
             if guide.current == nil { model.scanner.stop() }
         }, failed: { message = $0 })
@@ -255,7 +257,7 @@ struct EnrolmentView: View {
 
     private func save() {
         Task {
-            message = await model.addFace(name: name.trimmingCharacters(in: .whitespaces), samples: samples)
+            message = await model.addFace(name: name.trimmingCharacters(in: .whitespaces), samples: samples, eyeOpenness: eyeOpenness)
             if message == nil { dismiss() }
         }
     }

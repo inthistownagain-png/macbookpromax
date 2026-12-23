@@ -133,9 +133,10 @@ final class Scanner {
             var verdict = session.verdict
             live = nil
             if let r = try analyze(pixels) {
-                let similarity = FaceMatcher.bestScore(r.embedding, in: faces)
+                let (similarity, face) = FaceMatcher.best(r.embedding, in: faces)
                 verdict = session.add(FaceObservation(time: time, landmarks: r.landmarks, similarity: similarity,
-                                                      realness: r.realness, insideDeviceShape: r.insideDeviceShape))
+                                                      realness: r.realness, insideDeviceShape: r.insideDeviceShape,
+                                                      usualEyeOpenness: face?.eyeOpenness ?? 0))
                 var missing: ScanSession.Missing?
                 if case .keepLooking(let m) = verdict { missing = m }
                 live = Live(similarity: similarity, realness: r.realness, missing: missing)

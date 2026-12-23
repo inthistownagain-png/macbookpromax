@@ -50,7 +50,7 @@ final class MatcherTests: XCTestCase {
         XCTAssertEqual(FaceMatcher.score([0, 0], against: face), -1)
         XCTAssertEqual(FaceMatcher.score([.nan, 1], against: face), -1)
         XCTAssertEqual(FaceMatcher.score([1, 0, 0], against: face), -1)
-        XCTAssertEqual(FaceMatcher.bestScore([1, 0], in: []), -1)
+        XCTAssertEqual(FaceMatcher.best([1, 0], in: []).score, -1)
     }
 }
 
@@ -136,6 +136,19 @@ final class ScanTests: XCTestCase {
             XCTAssertNotEqual(v, .accepted)
         }
         XCTAssertTrue(session.sawFace)
+    }
+
+    func testASleepingOwnerIsRefusedEvenWhenTheMacIsMovedAround() {
+        for strictness in Strictness.allCases {
+            var rng = SeededRandom(9), session = ScanSession(strictness: strictness)
+            for i in 0..<75 {
+                let t = Double(i) / 15
+                let face = Synthetic.landmarks(yaw: turning(t), open: 0.1, noise: 1, using: &rng)
+                XCTAssertNotEqual(session.add(FaceObservation(time: t, landmarks: face, similarity: 0.9, realness: 1,
+                                                              insideDeviceShape: false, usualEyeOpenness: 0.3)), .accepted)
+            }
+            XCTAssertEqual(session.verdict, .keepLooking(.eyesOpen))
+        }
     }
 
     func testTinyFacesAreIgnored() {

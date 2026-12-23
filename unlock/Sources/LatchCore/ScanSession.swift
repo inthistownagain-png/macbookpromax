@@ -10,11 +10,15 @@ public struct FaceObservation: Sendable {
     public var realness: Double?
     /// The face sits inside a clean rectangle, like a phone, tablet or printed photo.
     public var insideDeviceShape: Bool
+    /// Eye openness stored with the closest saved face.
+    public var usualEyeOpenness: Double
 
     public init(time: Double, landmarks: FaceLandmarks, similarity: Float, realness: Double?,
-                insideDeviceShape: Bool) {
+                insideDeviceShape: Bool,
+                usualEyeOpenness: Double = 0) {
         self.time = time; self.landmarks = landmarks; self.similarity = similarity
         self.realness = realness; self.insideDeviceShape = insideDeviceShape
+        self.usualEyeOpenness = usualEyeOpenness
     }
 }
 
@@ -23,7 +27,7 @@ public struct FaceObservation: Sendable {
 /// again, so one person can't blink for a photo of somebody else.
 public struct ScanSession: Sendable {
     public enum Missing: String, Sendable, CaseIterable {
-        case face, match, realness, movement, deviceShape
+        case face, match, eyesOpen, realness, movement, deviceShape
     }
     public enum Verdict: Equatable, Sendable {
         case keepLooking(Missing)
@@ -72,6 +76,10 @@ public struct ScanSession: Sendable {
               last.time - first.time >= Self.minimumDuration,
               last.similarity >= strictness.minimumSimilarity
         else { return .keepLooking(.match) }
+
+        // Closed eyes can mean someone is holding the Mac up to a sleeping owner.
+        let openness = matching.map(\.landmarks.eyeOpenness).sorted()
+        guard openness[openness.count * 3 / 4] >= 0.6 * last.usualEyeOpenness else { return .keepLooking(.eyesOpen) }
 
         let shaped = track.filter(\.insideDeviceShape).count
         guard Double(shaped) < 0.3 * Double(track.count) else { return .keepLooking(.deviceShape) }

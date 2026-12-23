@@ -261,9 +261,10 @@ public final class AppModel: ObservableObject {
         return await Account.confirmOwner(reason: "change the saved faces")
     }
 
-    func addFace(name: String, samples: [[Float]]) async -> String? {
+    func addFace(name: String, samples: [[Float]], eyeOpenness: Double) async -> String? {
         guard let password, faces.count < Self.maximumFaces else { return "The face couldn't be added." }
-        let face = SavedFace(name: name.isEmpty ? "Face \(faces.count + 1)" : name, samples: samples)
+        let face = SavedFace(name: name.isEmpty ? "Face \(faces.count + 1)" : name,
+                             samples: samples, eyeOpenness: eyeOpenness)
         guard face.samples.count == EnrolmentGuide.Pose.allCases.count else { return "Some samples were unusable. Try again." }
         do { try await save(VaultContents(password: password.string, faces: faces + [face])); return nil }
         catch { return error.localizedDescription }
@@ -299,6 +300,7 @@ extension ScanSession.Missing {
         switch self {
         case .face: "no face"
         case .match: "the face didn't match"
+        case .eyesOpen: "the eyes were closed"
         case .realness: "it didn't look like a live face"
         case .movement: "no blink or head turn was seen"
         case .deviceShape: "the face looked like it was on a screen or a print"
