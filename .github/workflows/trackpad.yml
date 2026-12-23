@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     defaults:
       run:
@@ -37,7 +37,7 @@ jobs:
           if-no-files-found: ignore
 
   app:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     defaults:
       run:
