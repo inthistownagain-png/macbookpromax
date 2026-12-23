@@ -1,0 +1,282 @@
+import XCTest
+@testable import LatchCore
+
+final class GeometryTests: XCTestCase {
+    func testSimilarityRecoversKnownTransform() throws {
+        let points = [Vec2(0, 0), Vec2(10, 0), Vec2(4, 9)]
+        let moved = points.map { Vec2(2 * (-$0.y) + 5, 2 * $0.x - 3) } // 90 degrees, twice the size
+        let t = try XCTUnwrap(SimilarityTransform(from: points, to: moved))
+        for (p, q) in zip(points, moved) {
+            XCTAssertEqual((t.apply(p) - q).length, 0, accuracy: 1e-9)
+            XCTAssertEqual((t.applyInverse(q) - p).length, 0, accuracy: 1e-9)
+        }
+        XCTAssertNil(SimilarityTransform(from: [Vec2(1, 1), Vec2(1, 1)], to: [Vec2(0, 0), Vec2(1, 0)]))
+    }
+
+    func testChannelOrderAndBlackOutside() throws {
+        // Solid colour: blue 10, green 20, red 30.
+        let bytes = [UInt8]((0..<200 * 200).flatMap { _ in [10, 20, 30, 255] as [UInt8] })
+        let image = try XCTUnwrap(PixelImage(width: 200, height: 200, bytesPerRow: 800, bytes: bytes))
+        let patch = try XCTUnwrap(image.livenessPatch(Box(x: 80, y: 80, width: 40, height: 50), scale: 2.7))
+        XCTAssertEqual([patch[0], patch[6400], patch[12800]], [10, 20, 30])
+        XCTAssertEqual(patch.count, 3 * 80 * 80)
+
+        let centred = FaceLandmarks(leftEye: Vec2(80, 90), rightEye: Vec2(120, 90), nose: Vec2(100, 110),
+                                    leftMouth: Vec2(85, 130), rightMouth: Vec2(115, 130), eyeOpenness: 0.3)
+        let face = try XCTUnwrap(image.alignedFace(centred))
+        let middle = 56 * 112 + 56
+        XCTAssertEqual([face[middle], face[middle + 12544], face[middle + 25088]].map { $0.rounded() }, [30, 20, 10])
+
+        var corner = centred
+        corner.leftEye = Vec2(-20, 10); corner.rightEye = Vec2(20, 10); corner.nose = Vec2(0, 30)
+        corner.leftMouth = Vec2(-15, 50); corner.rightMouth = Vec2(15, 50)
+        XCTAssertEqual(try XCTUnwrap(image.alignedFace(corner))[0], 0)
+    }
+
+    func testBadImageSizesAreRefused() {
+        XCTAssertNil(PixelImage(width: 10, height: 10, bytesPerRow: 40, bytes: [UInt8](repeating: 0, count: 399)))
+        XCTAssertNil(PixelImage(width: 10, height: 10, bytesPerRow: 39, bytes: [UInt8](repeating: 0, count: 400)))
+    }
+}
+
+final class MatcherTests: XCTestCase {
+    func testScoreNeedsTwoCloseSamples() {
+        let face = SavedFace(name: "Me", samples: [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+        XCTAssertEqual(FaceMatcher.score([5, 0, 0], against: face), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(FaceMatcher.score([1, 0, 0], against: SavedFace(name: "One", samples: [[1, 0, 0]])), -1)
+    }
+    func testBrokenVectorsNeverMatch() {
+        let face = SavedFace(name: "Me", samples: [[1, 0], [1, 0]])
+        XCTAssertEqual(FaceMatcher.score([0, 0], against: face), -1)
+        XCTAssertEqual(FaceMatcher.score([.nan, 1], against: face), -1)
+        XCTAssertEqual(FaceMatcher.score([1, 0, 0], against: face), -1)
+        XCTAssertEqual(FaceMatcher.bestScore([1, 0], in: []), -1)
+    }
+}
+
+final class ScanTests: XCTestCase {
+    /// Runs a five-second scan at 15 frames a second.
+    private func run(_ strictness: Strictness, seconds: Double = 5, similarity: Float = 0.8, realness: Double? = 0.97,
+                     device: Bool = false, landmarks: (Double, inout SeededRandom) -> FaceLandmarks) -> ScanSession.Verdict {
+        var rng = SeededRandom(7), session = ScanSession(strictness: strictness)
+        var verdict = session.verdict
+        for i in 0..<Int(seconds * 15) {
+            let t = Double(i) / 15
+            verdict = session.add(FaceObservation(time: t, landmarks: landmarks(t, &rng), similarity: similarity,
+                                                  realness: realness, insideDeviceShape: device))
+            if verdict == .accepted { break }
+        }
+        return verdict
+    }
+    private func blinking(_ t: Double) -> Double { (1.0..<1.15).contains(t) ? 0.08 : 0.3 }
+    private func turning(_ t: Double) -> Double { 0.25 * sin(t * 2) }
+
+    func testStillPictureNeedsMoreThanAMatch() {
+        let still: (Double, inout SeededRandom) -> FaceLandmarks = { _, r in Synthetic.landmarks(noise: 1.5, using: &r) }
+        XCTAssertEqual(run(.standard, landmarks: still), .keepLooking(.movement))
+        XCTAssertEqual(run(.strict, landmarks: still), .keepLooking(.movement))
+        XCTAssertEqual(run(.relaxed, landmarks: still), .accepted)
+    }
+
+    func testWavingAFlatPhotoIsNotATurn() {
+        for angle in [0.2, 0.4, 0.6] {
+            XCTAssertEqual(run(.standard) { t, r in
+                Synthetic.landmarks(yaw: angle * sin(t * 2), pitch: 0.2 * cos(t), roll: 0.2 * sin(t),
+                                    flat: true, shift: Vec2(60 * sin(t), 20 * cos(t)), noise: 1, using: &r)
+            }, .keepLooking(.movement), "photo swung by \(angle) rad")
+        }
+    }
+
+    func testBlinkOrTurnPassesStandardAndStrictNeedsBoth() {
+        let blink: (Double, inout SeededRandom) -> FaceLandmarks = { t, r in
+            Synthetic.landmarks(open: self.blinking(t), noise: 1, using: &r) }
+        let turn: (Double, inout SeededRandom) -> FaceLandmarks = { t, r in
+            Synthetic.landmarks(yaw: self.turning(t), noise: 1, using: &r) }
+        XCTAssertEqual(run(.standard, landmarks: blink), .accepted)
+        XCTAssertEqual(run(.standard, landmarks: turn), .accepted)
+        XCTAssertEqual(run(.strict, landmarks: blink), .keepLooking(.movement))
+        XCTAssertEqual(run(.strict, landmarks: turn), .keepLooking(.movement))
+        XCTAssertEqual(run(.strict) { t, r in
+            Synthetic.landmarks(yaw: self.turning(t), open: self.blinking(t), noise: 1, using: &r)
+        }, .accepted)
+    }
+
+    func testEachCheckCanRefuseOnItsOwn() {
+        let live: (Double, inout SeededRandom) -> FaceLandmarks = { t, r in
+            Synthetic.landmarks(yaw: self.turning(t), open: self.blinking(t), using: &r) }
+        for s in Strictness.allCases {
+            XCTAssertEqual(run(s, landmarks: live), .accepted)
+            XCTAssertEqual(run(s, similarity: s.minimumSimilarity - 0.01, landmarks: live), .keepLooking(.match))
+            XCTAssertEqual(run(s, realness: 0.3, landmarks: live), .keepLooking(.realness))
+            XCTAssertEqual(run(s, realness: nil, landmarks: live), .keepLooking(.realness))
+            XCTAssertEqual(run(s, device: true, landmarks: live), .keepLooking(.deviceShape))
+        }
+    }
+
+    func testProofDoesNotCarryOverToAnotherFace() {
+        var rng = SeededRandom(1), session = ScanSession(strictness: .standard)
+        func add(_ t: Double, _ similarity: Float, open: Double, x: Double) -> ScanSession.Verdict {
+            session.add(FaceObservation(time: t, landmarks: Synthetic.landmarks(open: open, shift: Vec2(x, 0), using: &rng),
+                                        similarity: similarity, realness: 0.99, insideDeviceShape: false))
+        }
+        for i in 0..<30 { XCTAssertNotEqual(add(Double(i) / 15, 0.1, open: blinking(Double(i) / 15), x: 0), .accepted) }
+        // The owner's still photo appears elsewhere in the frame.
+        for i in 30..<90 { XCTAssertEqual(add(Double(i) / 15, 0.9, open: 0.3, x: 400) == .accepted, false) }
+        // The same thing in the same place, after a short gap.
+        for i in 0..<60 { XCTAssertNotEqual(add(7 + Double(i) / 15, 0.9, open: 0.3, x: 400), .accepted) }
+    }
+
+    func testStrangerWithAFewLuckyFramesIsRefused() {
+        var n = 0
+        var rng = SeededRandom(3), session = ScanSession(strictness: .relaxed)
+        for i in 0..<75 {
+            n += 1
+            let v = session.add(FaceObservation(time: Double(i) / 15, landmarks: Synthetic.landmarks(using: &rng),
+                                                similarity: n % 3 == 0 ? 0.6 : 0.2, realness: 1, insideDeviceShape: false))
+            XCTAssertNotEqual(v, .accepted)
+        }
+        XCTAssertTrue(session.sawFace)
+    }
+
+    func testTinyFacesAreIgnored() {
+        var rng = SeededRandom(3), session = ScanSession(strictness: .relaxed)
+        let far = Synthetic.landmarks(distance: 3000, using: &rng)
+        _ = session.add(FaceObservation(time: 0, landmarks: far, similarity: 1, realness: 1, insideDeviceShape: false))
+        XCTAssertFalse(session.sawFace)
+    }
+}
+
+final class EnrolmentTests: XCTestCase {
+    func testWalksThroughAllPoses() {
+        var rng = SeededRandom(5), guide = EnrolmentGuide(), t = 0.0, got: [EnrolmentGuide.Pose] = []
+        let poses: [(Double, Double)] = [(0, 0), (0.28, 0), (0, 0), (-0.28, 0), (0, 0.28), (0, 0), (0, -0.28)]
+        for (yaw, pitch) in poses {
+            for _ in 0..<15 {
+                t += 1.0 / 15
+                if let p = guide.add(Synthetic.landmarks(yaw: yaw, pitch: pitch, noise: 0.5, using: &rng), time: t) { got.append(p) }
+            }
+        }
+        XCTAssertEqual(got, EnrolmentGuide.Pose.allCases)
+        XCTAssertNil(guide.current)
+        XCTAssertEqual(guide.progress, 1)
+    }
+    func testHoldingStillDoesNotFinish() {
+        var rng = SeededRandom(5), guide = EnrolmentGuide()
+        for i in 0..<100 { _ = guide.add(Synthetic.landmarks(noise: 0.5, using: &rng), time: Double(i) / 15) }
+        XCTAssertEqual(guide.current, .oneSide)
+    }
+}
+
+final class PolicyTests: XCTestCase {
+    private func ready(rejected: Int = 0) -> UnlockPolicy {
+        var p = UnlockPolicy(rejectedPasswords: rejected)
+        p.isArmed = true
+        return p
+    }
+
+    func testNormalUnlock() {
+        var p = ready()
+        XCTAssertEqual(p.handle(.screenLocked), [], "locking by hand must not unlock again at once")
+        XCTAssertEqual(p.handle(.woke), [.startScan])
+        XCTAssertEqual(p.handle(.spacePressed), [], "already scanning")
+        XCTAssertEqual(p.handle(.scanMatched), [.typePassword])
+        XCTAssertEqual(p.handle(.screenUnlocked), [])
+        XCTAssertEqual(p.rejectedPasswords, 0)
+    }
+
+    func testNothingHappensUnlessLockedArmedAndActive() {
+        var p = ready()
+        XCTAssertEqual(p.handle(.woke), [])
+        XCTAssertEqual(p.handle(.scanMatched), [])
+        _ = p.handle(.screenLocked)
+        p.isArmed = false
+        XCTAssertEqual(p.handle(.woke), [])
+        p.isArmed = true; p.isPaused = true
+        XCTAssertEqual(p.handle(.spacePressed), [])
+        p.isPaused = false; p.scanOnWake = false
+        XCTAssertEqual(p.handle(.woke), [])
+        XCTAssertEqual(p.handle(.spacePressed), [.startScan])
+    }
+
+    func testMatchAfterUnlockTypesNothing() {
+        var p = ready()
+        _ = p.handle(.screenLocked); _ = p.handle(.woke)
+        XCTAssertEqual(p.handle(.screenUnlocked), [.stopScan])
+        XCTAssertEqual(p.handle(.scanMatched), [])
+    }
+
+    func testStopsAfterTwoRejectedPasswords() {
+        var p = ready()
+        _ = p.handle(.screenLocked)
+        _ = p.handle(.woke); _ = p.handle(.scanMatched)
+        XCTAssertEqual(p.handle(.stillLockedAfterTyping), [])
+        _ = p.handle(.spacePressed); _ = p.handle(.scanMatched)
+        XCTAssertEqual(p.handle(.stillLockedAfterTyping), [.askForNewPassword])
+        XCTAssertEqual(p.handle(.spacePressed), [])
+        // Unlocking by hand doesn't bring the old password back, and neither does a relaunch.
+        _ = p.handle(.screenUnlocked); _ = p.handle(.screenLocked)
+        XCTAssertEqual(p.handle(.woke), [])
+        var relaunched = ready(rejected: p.rejectedPasswords)
+        _ = relaunched.handle(.screenLocked)
+        XCTAssertEqual(relaunched.handle(.woke), [])
+        _ = relaunched.handle(.passwordReplaced)
+        XCTAssertEqual(relaunched.handle(.woke), [.startScan])
+    }
+
+    func testStandsDownAfterFiveUnknownFacesUntilNextUnlock() {
+        var p = ready()
+        _ = p.handle(.screenLocked)
+        for _ in 0..<20 { XCTAssertEqual(p.handle(.spacePressed), [.startScan]); _ = p.handle(.scanFailed(sawFace: false)) }
+        for _ in 0..<5 { XCTAssertEqual(p.handle(.spacePressed), [.startScan]); _ = p.handle(.scanFailed(sawFace: true)) }
+        XCTAssertEqual(p.handle(.spacePressed), [])
+        _ = p.handle(.screenLocked)
+        XCTAssertEqual(p.handle(.spacePressed), [], "a repeated lock event must not reset the count")
+        _ = p.handle(.screenUnlocked); _ = p.handle(.screenLocked)
+        XCTAssertEqual(p.handle(.spacePressed), [.startScan])
+    }
+
+    func testAbortedTypingIsNotARejectedPassword() {
+        var p = ready()
+        _ = p.handle(.screenLocked); _ = p.handle(.woke); _ = p.handle(.scanMatched)
+        _ = p.handle(.typingAborted)
+        XCTAssertEqual(p.rejectedPasswords, 0)
+        XCTAssertEqual(p.handle(.spacePressed), [.startScan])
+    }
+}
+
+final class TypingTests: XCTestCase {
+    func testKeystrokesKeepCharactersWhole() {
+        XCTAssertEqual(Typing.keystrokes(for: "aé👩‍👧").count, 3)
+        XCTAssertEqual(Typing.keystrokes(for: "pä$$ w0rd").flatMap { $0 }, Array("pä$$ w0rd".utf16))
+        XCTAssertEqual(Typing.deletesNeeded(keyPresses: 1), 2)
+        XCTAssertEqual(Typing.deletesNeeded(keyPresses: 900), 64)
+    }
+}
+
+#if canImport(CryptoKit)
+import CryptoKit
+
+final class VaultTests: XCTestCase {
+    private let contents = VaultContents(password: "corr€ct horse", faces: [SavedFace(name: "Me", samples: [[1, 0], [0, 1]])])
+
+    func testRoundTripAndWrongKey() throws {
+        let key = P256.KeyAgreement.PrivateKey(), other = P256.KeyAgreement.PrivateKey()
+        let sealed = try SealedVault.seal(contents, to: key.publicKey)
+        let stored = try JSONEncoder().encode(sealed)
+        XCTAssertNil(String(decoding: stored, as: UTF8.self).range(of: "horse"))
+        let loaded = try JSONDecoder().decode(SealedVault.self, from: stored)
+        XCTAssertEqual(try loaded.open(recipient: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) }, contents)
+        XCTAssertThrowsError(try loaded.open(recipient: other.publicKey) { try other.sharedSecretFromKeyAgreement(with: $0) })
+    }
+
+    func testEverySealIsDifferentAndTamperingIsCaught() throws {
+        let key = P256.KeyAgreement.PrivateKey()
+        let a = try SealedVault.seal(contents, to: key.publicKey), b = try SealedVault.seal(contents, to: key.publicKey)
+        XCTAssertNotEqual(a.box, b.box)
+        var box = a.box
+        box[box.count / 2] ^= 1
+        let bad = SealedVault(version: a.version, oneTimeKey: a.oneTimeKey, box: box)
+        XCTAssertThrowsError(try bad.open(recipient: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) })
+    }
+}
+#endif

@@ -1,0 +1,72 @@
+name: Unlock
+
+on:
+  push:
+    paths: ["unlock/**", ".github/workflows/unlock.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unlock-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: unlock
+    shell: bash
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch public test photos
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install pyarrow
+          "$RUNNER_TEMP/venv/bin/python" scripts/fetch-test-photos.py "$RUNNER_TEMP/photos"
+          mkdir -p "$RUNNER_TEMP/snapshots"
+      - name: Test
+        env:
+          FACELATCH_PHOTOS: ${{ runner.temp }}/photos
+          FACELATCH_SNAPSHOTS: ${{ runner.temp }}/snapshots
+        run: |
+          set +e -o pipefail
+          swift test 2>&1 | tee test.log
+          code=$?
+          grep -E 'error:|warning: .*(sendable|actor)' test.log | sort -u | head -9 | sed 's/^/::error::/'
+          grep -E '^RESULT|Executed' test.log | sort -u | paste -sd'~' - | sed 's/~/%0A/g; s/^/::notice title=Results::/'
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unlock-snapshots
+          path: ${{ runner.temp }}/snapshots
+          if-no-files-found: ignore
+
+  app:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set +e -o pipefail
+          UNIVERSAL=1 scripts/build-app.sh 2>&1 | tee build.log
+          code=$?
+          grep 'error' build.log | sort -u | head -9 | sed 's/^/::error::/'
+          exit $code
+      - name: Check that it starts and stays up
+        run: |
+          lipo -info build/FaceLatch.app/Contents/MacOS/FaceLatch
+          build/FaceLatch.app/Contents/MacOS/FaceLatch & pid=$!
+          sleep 10
+          kill -0 "$pid" && kill "$pid"
+      - name: Zip
+        run: ditto -c -k --keepParent build/FaceLatch.app FaceLatch.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FaceLatch
+          path: unlock/FaceLatch.zip

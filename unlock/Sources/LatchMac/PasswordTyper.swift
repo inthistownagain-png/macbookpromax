@@ -1,0 +1,47 @@
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import LatchCore
+
+/// Types into the lock screen's password field. Needs the Accessibility permission.
+enum PasswordTyper {
+    static var isAllowed: Bool { AXIsProcessTrusted() }
+
+    @discardableResult
+    static func askForPermission() -> Bool {
+        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    }
+
+    /// Returns false if anything was off. The lock is checked again before every key press, so
+    /// the password can't end up in another app if the Mac unlocks halfway through.
+    static func type(_ secret: SecretBytes, clearing keyPresses: Int,
+                     isLocked: () -> Bool = { SystemLock.isLocked }) -> Bool {
+        guard isAllowed, isLocked(), let source = CGEventSource(stateID: .hidSystemState) else { return false }
+
+        func press(_ key: CGKeyCode, _ characters: [UInt16]? = nil) -> Bool {
+            guard isLocked(),
+                  let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
+            else { return false }
+            // Held modifier keys must not change what is typed.
+            down.flags = []; up.flags = []
+            if let characters {
+                down.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+                up.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+            }
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            usleep(6_000)
+            return true
+        }
+
+        for _ in 0..<Typing.deletesNeeded(keyPresses: keyPresses) {
+            guard press(51) else { return false } // Delete
+        }
+        for characters in Typing.keystrokes(for: secret.string) {
+            guard press(0, characters) else { return false }
+        }
+        usleep(30_000)
+        return press(36) // Return
+    }
+}
