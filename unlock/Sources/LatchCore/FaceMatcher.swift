@@ -20,6 +20,8 @@ public enum Strictness: String, CaseIterable, Codable, Sendable {
     public var minimumMatchingFrames: Int {
         switch self { case .relaxed: 3; case .standard: 5; case .strict: 8 }
     }
+    /// Seconds the face must have been in view.
+    var minimumDuration: Double { self == .strict ? 0.6 : 0.25 }
     public enum Movement: Sendable { case none, blinkOrTurn, blinkAndTurn }
     public var movement: Movement {
         switch self { case .relaxed: .none; case .standard: .blinkOrTurn; case .strict: .blinkAndTurn }

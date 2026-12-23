@@ -9,8 +9,9 @@ When the display wakes, or you press Space (or any single key) at the lock scree
 (3 to 10 in Settings). If it sees a saved, live face, the app types your password and presses Return.
 Locking the Mac by hand doesn't start a scan, because you are still in front of it.
 
-Nothing can be shown over the lock screen, so there is no on-screen hint. Look at the camera, then blink
-or turn your head slightly.
+An animation at the notch shows the scan and the result. Showing it over the lock screen needs private macOS
+calls that some versions refuse (reported on 27.2.1). There, it plays right after the Mac unlocks. If the
+app waits for a blink, blink or turn your head slightly.
 
 ## Build and run
 
@@ -66,4 +67,4 @@ For the first tries, keep another way in (Touch ID or your password) ready.
 
 ## Not in this version
 
-Hints on the lock screen, several user accounts, automatic updates, licensing, and a final name and icon.
+Several user accounts, automatic updates, licensing, and a final name and icon.

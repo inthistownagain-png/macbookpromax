@@ -26,7 +26,13 @@ fi
 [[ -n "$identity" ]] || identity=- # ad hoc: macOS forgets the permissions after each rebuild
 
 # The hardened runtime stops other apps of the same user from reading this app's memory.
-codesign --force --options runtime --entitlements Support/FaceLatch.entitlements \
-  --sign "$identity" "$app"
+sign() {
+  codesign --force --options runtime --entitlements Support/FaceLatch.entitlements --sign "$1" "$app"
+}
+if ! sign "$identity"; then
+  [[ -z "${SIGN_IDENTITY:-}" && "$identity" != - ]] || exit 1
+  echo "Could not sign with \"$identity\", so this build is unsigned. macOS will ask for the permissions again."
+  sign -
+fi
 codesign --verify --strict "$app"
 echo "Built $PWD/$app"

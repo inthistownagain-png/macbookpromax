@@ -54,18 +54,19 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         }
     }
 
+    /// Picks and connects the camera without turning it on, which saves time later.
+    func prepare() {
+        queue.async { [self] in try? configure() }
+    }
+
     func stop() {
         queue.async { [self] in
             handler = nil
             generation += 1
             let mine = generation
-            // Drop the input too, so the camera light goes off at once.
             queue.async { [self] in
                 guard mine == generation else { return }
                 if session.isRunning { session.stopRunning() }
-                session.beginConfiguration()
-                session.inputs.forEach(session.removeInput)
-                session.commitConfiguration()
             }
         }
     }

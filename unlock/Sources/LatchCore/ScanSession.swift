@@ -36,7 +36,6 @@ public struct ScanSession: Sendable {
 
     static let maximumGap = 0.5
     static let minimumEyeDistance = 36.0
-    static let minimumDuration = 0.6
     static let historyLimit = 400
 
     public let strictness: Strictness
@@ -73,7 +72,7 @@ public struct ScanSession: Sendable {
         let matching = frontal.filter { $0.similarity >= strictness.minimumSimilarity }
         guard matching.count >= strictness.minimumMatchingFrames,
               Double(matching.count) >= 0.7 * Double(frontal.count),
-              last.time - first.time >= Self.minimumDuration,
+              last.time - first.time >= strictness.minimumDuration,
               last.similarity >= strictness.minimumSimilarity
         else { return .keepLooking(.match) }
 

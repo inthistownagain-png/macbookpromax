@@ -1,26 +1,20 @@
 import Foundation
 
-/// Spots one key press with quiet around it, using only the system's key press counter.
+/// Spots a key press after a quiet moment, using only the system's key press counter.
 ///
-/// macOS can hide which key was pressed while a password field is active. A single press then
-/// quiet means "look at me"; several in a row means someone is typing a password.
+/// macOS can hide which key was pressed while a password field is active. The first press may
+/// mean "look at me", so it is reported at once. If more follow, someone is typing a password,
+/// and the scan is stopped by the caller.
 public struct LoneKeyDetector: Sendable {
-    public static let quietTime = 0.6
+    public static let quietTime = 1.0
     private var lastCount: UInt32
-    private var burst: UInt32 = 0
-    private var lastChange = 0.0
+    private var lastChange = -Double.infinity
 
     public init(count: UInt32) { lastCount = count }
 
     public mutating func update(count: UInt32, time: Double) -> Bool {
-        if count != lastCount {
-            burst = min(burst &+ (count &- lastCount), 1000)
-            lastCount = count
-            lastChange = time
-            return false
-        }
-        guard burst > 0, time - lastChange >= Self.quietTime else { return false }
-        defer { burst = 0 }
-        return burst == 1
+        guard count != lastCount else { return false }
+        defer { lastCount = count; lastChange = time }
+        return count &- lastCount == 1 && time - lastChange >= Self.quietTime
     }
 }

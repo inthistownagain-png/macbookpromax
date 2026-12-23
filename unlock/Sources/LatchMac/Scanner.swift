@@ -14,6 +14,8 @@ final class Scanner {
         var similarity: Float
         var realness: Double?
         var missing: ScanSession.Missing?
+        /// Seconds from asking for the camera to its first picture.
+        var cameraDelay: Double
     }
 
     let camera = Camera()
@@ -82,7 +84,7 @@ final class Scanner {
     private func begin(frame: @escaping @Sendable (CVPixelBuffer, Double, Report) -> Void,
                        failed: @escaping @MainActor (String) -> Void) -> Int {
         token += 1
-        let mine = token, models = models, work = work
+        let mine = token, models = models, work = work, asked = Date()
         // Results of a scan that was stopped meanwhile are dropped.
         let report: Report = { [weak self] action in
             Task { @MainActor in
@@ -92,7 +94,7 @@ final class Scanner {
         }
         camera.start({ pixels, time in
             do {
-                if try work.prepare(for: mine, models) { frame(pixels, time, report) }
+                if try work.prepare(for: mine, models, asked) { frame(pixels, time, report) }
             } catch {
                 let message = error.localizedDescription
                 report { $0.stop(); failed(message) }
@@ -112,6 +114,7 @@ final class Scanner {
         private var firstFrame: Double?
         private var current = 0
         private var usable = false
+        private var cameraDelay = 0.0
         private(set) var live: Live?
 
         func load(_ folder: URL) throws {
@@ -120,9 +123,10 @@ final class Scanner {
         }
 
         /// Clears the previous scan and loads the models. False once this scan has ended in an error.
-        func prepare(for scan: Int, _ folder: URL) throws -> Bool {
+        func prepare(for scan: Int, _ folder: URL, _ asked: Date) throws -> Bool {
             if current != scan {
                 current = scan
+                cameraDelay = Date().timeIntervalSince(asked)
                 session = nil; firstFrame = nil; live = nil
                 usable = false
                 try load(folder)
@@ -147,7 +151,7 @@ final class Scanner {
                                                       usualEyeOpenness: face?.eyeOpenness ?? 0))
                 var missing: ScanSession.Missing?
                 if case .keepLooking(let m) = verdict { missing = m }
-                live = Live(similarity: similarity, realness: r.realness, missing: missing)
+                live = Live(similarity: similarity, realness: r.realness, missing: missing, cameraDelay: cameraDelay)
                 self.session = session
                 if verdict == .accepted, !keepGoing { return .accepted }
             }

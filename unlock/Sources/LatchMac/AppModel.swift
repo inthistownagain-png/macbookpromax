@@ -19,6 +19,7 @@ public final class AppModel: ObservableObject {
     @Published var scanSeconds: Double { didSet { defaults.set(scanSeconds, forKey: "scanSeconds") } }
     @Published var scanOnWake: Bool { didSet { defaults.set(scanOnWake, forKey: "scanOnWake"); policy.scanOnWake = scanOnWake } }
     @Published var scanOnSpace: Bool { didSet { defaults.set(scanOnSpace, forKey: "scanOnSpace"); policy.scanOnSpace = scanOnSpace } }
+    @Published var showsAnimation: Bool { didSet { defaults.set(showsAnimation, forKey: "showsAnimation") } }
     @Published var isPaused: Bool { didSet { defaults.set(isPaused, forKey: "isPaused"); policy.isPaused = isPaused } }
 
     // Status
@@ -34,6 +35,7 @@ public final class AppModel: ObservableObject {
     @Published var problem: String?
 
     let scanner: Scanner
+    let overlay = LockOverlay()
     private var password: SecretBytes?
     private var policy: UnlockPolicy
     private let monitor = LockMonitor()
@@ -41,6 +43,8 @@ public final class AppModel: ObservableObject {
     private let defaults: UserDefaults
     private var statusTimer: Timer?
     private var keyBaseline: UInt32?
+    private var scanStarted = Date()
+    private var cameraDelay = 0.0
 
     public convenience init() {
         self.init(models: Bundle.main.resourceURL!.appendingPathComponent("Models"), store: VaultStore(), defaults: .standard)
@@ -51,11 +55,12 @@ public final class AppModel: ObservableObject {
         self.defaults = defaults
         scanner = Scanner(models: models)
         defaults.register(defaults: ["strictness": Strictness.standard.rawValue, "scanSeconds": 5.0,
-                                     "scanOnWake": true, "scanOnSpace": true])
+                                     "scanOnWake": true, "scanOnSpace": true, "showsAnimation": true])
         strictness = Strictness(rawValue: defaults.string(forKey: "strictness") ?? "") ?? .standard
         scanSeconds = min(max(defaults.double(forKey: "scanSeconds"), 3), 10)
         scanOnWake = defaults.bool(forKey: "scanOnWake")
         scanOnSpace = defaults.bool(forKey: "scanOnSpace")
+        showsAnimation = defaults.bool(forKey: "showsAnimation")
         isPaused = defaults.bool(forKey: "isPaused")
         policy = UnlockPolicy(rejectedPasswords: defaults.integer(forKey: "rejectedPasswords"))
         policy.scanOnWake = scanOnWake
@@ -111,6 +116,7 @@ public final class AppModel: ObservableObject {
         switch event {
         case .locked:
             note("Mac locked")
+            if isArmed { scanner.camera.prepare() }
             send(.screenLocked)
         case .unlocked: send(.screenUnlocked)
         case .woke: trigger(.woke, enabled: scanOnWake, "Display woke")
@@ -142,7 +148,9 @@ public final class AppModel: ObservableObject {
         for command in commands {
             switch command {
             case .startScan: startScan()
-            case .stopScan: scanner.stop()
+            case .stopScan:
+                scanner.stop()
+                overlay.dismiss()
             case .typePassword: typePassword()
             case .askForNewPassword:
                 disarm()
@@ -154,17 +162,25 @@ public final class AppModel: ObservableObject {
     private func startScan() {
         keyBaseline = nil
         let started = Date()
-        scanner.scan(faces: faces, strictness: strictness, seconds: scanSeconds, live: { [weak self] _ in
-            self?.standDownIfTyping(since: started)
+        scanStarted = started
+        if showsAnimation { overlay.begin(onLockScreen: true) }
+        scanner.scan(faces: faces, strictness: strictness, seconds: scanSeconds, live: { [weak self] live in
+            guard let self else { return }
+            cameraDelay = live.cameraDelay
+            overlay.hint(live.missing == .movement ? "Blink" : nil)
+            standDownIfTyping(since: started)
         }, finished: { [weak self] outcome in
             guard let self else { return }
             switch outcome {
             case .accepted:
+                overlay.succeed()
                 send(.scanMatched)
             case .refused(let missing, let sawFace):
+                if sawFace { overlay.fail() } else { overlay.dismiss() }
                 note(sawFace ? "Not unlocked: \(missing.explanation)" : "Nobody in view")
                 send(.scanFailed(sawFace: sawFace))
             case .failed(let message):
+                overlay.dismiss()
                 note("Scan failed: \(message)")
                 send(.scanCancelled)
             }
@@ -178,6 +194,7 @@ public final class AppModel: ObservableObject {
         guard let baseline = keyBaseline else { keyBaseline = now; return }
         if now &- baseline > 1 {
             scanner.stop()
+            overlay.dismiss()
             note("Stopped looking because someone was typing")
             send(.scanCancelled)
         }
@@ -185,6 +202,7 @@ public final class AppModel: ObservableObject {
 
     private func typePassword() {
         guard let password else { send(.typingAborted); return }
+        let matched = Date(), started = scanStarted, camera = cameraDelay
         let typed = Int(SystemLock.keyPresses &- monitor.keyPressesAtLock)
         Task {
             let sent = await Task.detached(priority: .userInitiated) {
@@ -195,11 +213,14 @@ public final class AppModel: ObservableObject {
                 send(.typingAborted)
                 return
             }
-            for _ in 0..<12 {
-                try? await Task.sleep(for: .milliseconds(500))
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(100))
                 if !SystemLock.isLocked {
                     // The unlock notification normally got here first; sending it twice is harmless.
-                    note("Unlocked")
+                    func seconds(_ t: Double) -> String { t.formatted(.number.precision(.fractionLength(1))) }
+                    note("Unlocked in \(seconds(Date().timeIntervalSince(started))) s (camera \(seconds(camera)), face \(seconds(matched.timeIntervalSince(started) - camera)), password \(seconds(Date().timeIntervalSince(matched))))")
+                    // Where macOS hides the overlay on the lock screen, show the result now.
+                    if showsAnimation, !overlay.isVisibleOnLockScreen { overlay.playSuccess() }
                     send(.screenUnlocked)
                     return
                 }

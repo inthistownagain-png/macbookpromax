@@ -135,6 +135,10 @@ public struct SettingsView: View {
                 Text("Turn on at least one of these two. Otherwise the app never looks for your face.")
                     .font(.callout).foregroundStyle(.red)
             }
+            HStack {
+                Toggle("Show the animation at the camera", isOn: $model.showsAnimation)
+                Button("Preview") { model.overlay.playSuccess() }
+            }
             Toggle("Start at login", isOn: Binding(get: { model.startsAtLogin }, set: { model.startsAtLogin = $0 }))
             Toggle("Pause face unlock", isOn: $model.isPaused)
         }

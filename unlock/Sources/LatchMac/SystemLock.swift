@@ -97,8 +97,13 @@ final class LockMonitor {
     }
 
     private func woke() {
+        checkLock()
         displayAsleep = false
         // The wake and lock notifications can arrive in either order.
+        if isLocked {
+            onEvent?(.woke)
+            return
+        }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard let self else { return }

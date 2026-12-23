@@ -269,11 +269,11 @@ final class LoneKeyTests: XCTestCase {
         }
         return fired
     }
-    func testOnePressCountsAndTypingDoesNot() {
+    func testOnlyTheFirstPressAfterAQuietMomentCounts() {
         XCTAssertEqual(reports(pressesAt: []), 0)
         XCTAssertEqual(reports(pressesAt: [1]), 1)
         XCTAssertEqual(reports(pressesAt: [1, 3]), 2)
-        XCTAssertEqual(reports(pressesAt: [1, 1.2, 1.4, 1.7, 2.0, 2.4]), 0)
+        XCTAssertEqual(reports(pressesAt: [1, 1.2, 1.4, 1.7, 2.0, 2.4]), 1)
     }
 }
 
@@ -283,6 +283,28 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(Typing.keystrokes(for: "pä$$ w0rd").flatMap { $0 }, Array("pä$$ w0rd".utf16))
         XCTAssertEqual(Typing.deletesNeeded(keyPresses: 1), 2)
         XCTAssertEqual(Typing.deletesNeeded(keyPresses: 900), 64)
+    }
+}
+
+final class ScanArtTests: XCTestCase {
+    func testStartsAsAFaceAndEndsAsATick() {
+        let face = ScanArt.at(.scanning, time: 0.3)
+        XCTAssertEqual(face.faceOpacity, 1)
+        XCTAssertEqual(face.rings[0].squash, 1)
+        XCTAssertEqual(face.rings[1].opacity, 0)
+        XCTAssertEqual(ScanArt.at(.scanning, time: 2).faceOpacity, 0)
+        let done = ScanArt.at(.success(after: 2), time: 0.6)
+        XCTAssertEqual(done.tick, 1)
+        XCTAssertEqual(done.rings[0].squash, 1)
+        XCTAssertEqual(done.rings.dropFirst().map(\.opacity), [0, 0])
+        XCTAssertEqual(ScanArt.at(.failure(after: 2), time: 0.6).smile, 0)
+    }
+    func testPhaseChangesDoNotJump() {
+        for before in stride(from: 0.0, to: 3, by: 0.1) {
+            let last = ScanArt.at(.scanning, time: before)
+            XCTAssertEqual(ScanArt.at(.success(after: before), time: 0), last)
+            XCTAssertEqual(ScanArt.at(.failure(after: before), time: 0).rings, last.rings)
+        }
     }
 }
 
