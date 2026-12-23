@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import EventKit
 import IOKit.pwr_mgt
 import IslandCore
@@ -44,13 +45,14 @@ final class TimerService: ObservableObject {
 }
 
 @MainActor
-final class CalendarService: ObservableObject {
+final class CalendarService: NSObject, ObservableObject {
     enum Access { case notAsked, allowed, denied }
     @Published private(set) var events: [AgendaEvent] = []
     @Published private(set) var access: Access = .notAsked
     private let store = EKEventStore()
 
-    init() {
+    override init() {
+        super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(storeChanged), name: .EKEventStoreChanged, object: store)
     }
     // EventKit may post this from another thread.

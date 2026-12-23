@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import AVFoundation
 import CoreAudio
 import IOKit.ps

@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["island/**", ".github/workflows/island.yml"]
   push:
-    branches: ["main", "island-app"]
+    branches: ["main"]
     paths: ["island/**", ".github/workflows/island.yml"]
 permissions:
   contents: read

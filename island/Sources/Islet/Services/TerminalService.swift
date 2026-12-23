@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftTerm
 
 /// One shell that keeps running while the island is closed. Quitting the app hangs it up.

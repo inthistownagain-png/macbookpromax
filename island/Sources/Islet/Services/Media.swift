@@ -1,9 +1,10 @@
 import AppKit
+import Combine
 import IslandCore
 
 /// Follows Music and Spotify through Apple events. macOS 15.4 closed the private route to other apps' playback.
 @MainActor
-final class NowPlayingService: ObservableObject {
+final class NowPlayingService: NSObject, ObservableObject {
     @Published private(set) var playback: Playback?
     @Published private(set) var artwork: NSImage?
     @Published private(set) var isDenied = false

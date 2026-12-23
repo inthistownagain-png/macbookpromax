@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import IslandCore
 
 /// Points at files where they are; nothing is copied or moved.
