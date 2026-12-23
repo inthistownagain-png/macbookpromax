@@ -16,8 +16,9 @@ final class LockOverlay {
     }
 
     private var panel: Panel?
-    private var state = ScanViewState()
+    private var state: ScanViewState?
     private var run = 0
+    private var shownHint: String?
     private(set) var isVisibleOnLockScreen = false
     /// What happened last, for the activity list.
     private(set) var report = ""
@@ -27,10 +28,8 @@ final class LockOverlay {
         close()
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
         else { report = "no screen found"; return }
-        let state = ScanViewState()
-        self.state = state
-
-        let size = CGSize(width: 320, height: 240)
+        // The tile grows and swings, so the window leaves room around it.
+        let size = CGSize(width: 420, height: 300)
         let panel = Panel(contentRect: NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
                                               width: size.width, height: size.height),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -44,6 +43,8 @@ final class LockOverlay {
         panel.level = onLockScreen ? NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1) : .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         let frame = panel.frame
+        let state = ScanViewState(calm: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        self.state = state
         let content = NSHostingView(rootView: ScanView(state: state, notch: Self.notch(of: screen)))
         // Otherwise the view shrinks the window to the closed tile, which has almost no size.
         content.sizingOptions = []
@@ -60,12 +61,12 @@ final class LockOverlay {
         } else {
             report = "this macOS has no way to show it on the lock screen"
         }
-        state.phaseStart = Date()
-        DispatchQueue.main.async { withAnimation(.spring(duration: 0.42, bounce: 0.28)) { state.expanded = true } }
     }
 
     func hint(_ text: String?) {
-        if panel != nil, state.hint != text { state.hint = text }
+        guard panel != nil, text != shownHint else { return }
+        shownHint = text
+        state?.setHint(text)
     }
 
     func succeed() { finish(.success(after: elapsed), hold: ScanArt.successDuration) }
@@ -80,7 +81,7 @@ final class LockOverlay {
             guard run == waiting else { return }
             begin(onLockScreen: false)
             let mine = run
-            try? await Task.sleep(for: .milliseconds(900))
+            try? await Task.sleep(for: .seconds(1.1))
             if run == mine { succeed() }
         }
     }
@@ -89,20 +90,19 @@ final class LockOverlay {
         guard panel != nil else { return }
         run += 1
         let mine = run
-        withAnimation(.easeIn(duration: 0.18)) { state.expanded = false }
+        state?.island.close(at: ScanViewState.now)
         Task {
-            try? await Task.sleep(for: .milliseconds(220))
+            try? await Task.sleep(for: .seconds(Island.closingTime))
             if run == mine { close() }
         }
     }
 
-    private var elapsed: Double { Date().timeIntervalSince(state.phaseStart) }
+    private var elapsed: Double { state?.elapsed ?? 0 }
 
     private func finish(_ phase: ScanArt.Phase, hold: Double) {
         guard panel != nil else { return }
-        state.hint = nil
-        state.phaseStart = Date()
-        state.phase = phase
+        shownHint = nil
+        state?.change(to: phase)
         run += 1
         let mine = run
         Task {
@@ -116,6 +116,8 @@ final class LockOverlay {
         panel?.orderOut(nil)
         panel?.close()
         panel = nil
+        state = nil
+        shownHint = nil
     }
 
     /// Size of the notch, or a thin strip where the tile can grow from on other Macs.

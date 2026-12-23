@@ -331,23 +331,92 @@ final class TypingTests: XCTestCase {
 }
 
 final class ScanArtTests: XCTestCase {
-    func testStartsAsAFaceAndEndsAsATick() {
-        let face = ScanArt.at(.scanning, time: 0.3)
-        XCTAssertEqual(face.faceOpacity, 1)
-        XCTAssertEqual(face.rings[0].squash, 1)
-        XCTAssertEqual(face.rings.dropFirst().map(\.opacity).max(), 0)
-        XCTAssertEqual(ScanArt.at(.scanning, time: 2).faceOpacity, 0)
-        let done = ScanArt.at(.success(after: 2), time: 0.6)
-        XCTAssertEqual(done.tick, 1)
-        XCTAssertEqual(done.rings[0].squash, 1)
-        XCTAssertEqual(done.rings.dropFirst().map(\.opacity).max(), 0)
-        XCTAssertEqual(ScanArt.at(.failure(after: 2), time: 0.6).smile, 0)
+    /// The furthest any point moves when two pictures have the same lines, or nil.
+    private func distance(_ a: ScanArt, _ b: ScanArt) -> Double? {
+        guard a.lines.map(\.points.count) == b.lines.map(\.points.count) else { return nil }
+        return zip(a.lines, b.lines).flatMap { zip($0.points, $1.points) }.map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max()
+    }
+    func testStartsAsAFaceAndEndsAsATickInACircle() throws {
+        XCTAssertEqual(ScanArt.at(.scanning, time: 0.1).lines.count, 4, "outline, two eyes and a mouth")
+        XCTAssertEqual(ScanArt.at(.scanning, time: 1).lines.count, 8, "and four arcs")
+        for calm in [false, true] {
+            let done = ScanArt.at(.success(after: 1), time: 1.2, calm: calm)
+            XCTAssertEqual(done.lines.count, 2)
+            XCTAssertEqual(try XCTUnwrap(done.lines[0].points.map(\.x).max()), 1, accuracy: 0.01)
+            XCTAssertEqual(done.lines[1].points.count, 3)
+            XCTAssertEqual(done.success, 1)
+        }
+        let no = ScanArt.at(.failure(after: 1), time: 1)
+        XCTAssertEqual(no.lines.count, 4)
+        XCTAssertEqual(no.failure, 1)
     }
     func testPhaseChangesDoNotJump() {
-        for before in stride(from: 0.0, to: 3, by: 0.1) {
-            let last = ScanArt.at(.scanning, time: before)
-            XCTAssertEqual(ScanArt.at(.success(after: before), time: 0), last)
-            XCTAssertEqual(ScanArt.at(.failure(after: before), time: 0).rings, last.rings)
+        for calm in [false, true] {
+            for before in stride(from: 0.0, to: 7, by: 0.1) {
+                let last = ScanArt.at(.scanning, time: before, calm: calm)
+                XCTAssertEqual(ScanArt.at(.success(after: before), time: 0, calm: calm), last)
+                XCTAssertEqual(ScanArt.at(.failure(after: before), time: 0, calm: calm), last)
+            }
+        }
+    }
+    func testScanningNeverJumpsBetweenFrames() throws {
+        for i in 45..<900 {
+            let a = ScanArt.at(.scanning, time: Double(i) / 120), b = ScanArt.at(.scanning, time: Double(i + 1) / 120)
+            XCTAssertLessThan(try XCTUnwrap(distance(a, b)), 0.06, "at \(Double(i) / 120)")
+            XCTAssertLessThan(zip(a.lines, b.lines).map { abs($0.light - $1.light) }.max()!, 0.2)
+        }
+    }
+    func testEverythingStaysInsideItsFrame() {
+        for phase in [ScanArt.Phase.scanning, .success(after: 1.7), .failure(after: 1.7)] {
+            for t in stride(from: 0.0, to: 4, by: 0.02) {
+                let art = ScanArt.at(phase, time: t)
+                let far = art.lines.flatMap { l in l.points.map { ($0.x * $0.x + $0.y * $0.y).squareRoot() + l.width / 2 } }.max()!
+                XCTAssertLessThan(far * art.scale + abs(art.shift), ScanArt.extent)
+                XCTAssertTrue(art.lines.allSatisfy { $0.opacity >= 0 && $0.opacity <= 1 })
+            }
+        }
+    }
+}
+
+final class MotionTests: XCTestCase {
+    func testSpringArrivesAndSpeedMatchesTheMove() {
+        for damping in [0.5, 0.8, 1.0] {
+            let s = Spring(response: 0.4, damping: damping)
+            XCTAssertEqual(s.state(from: 3, speed: 5, to: 7, after: 3).value, 7, accuracy: 1e-4)
+            for t in [0.05, 0.2, 0.4] {
+                let a = s.state(from: 3, speed: 5, to: 7, after: t), b = s.state(from: 3, speed: 5, to: 7, after: t + 1e-6)
+                XCTAssertEqual((b.value - a.value) / 1e-6, a.speed, accuracy: 1e-2)
+            }
+        }
+    }
+    func testClosingHalfWayOpenKeepsPlaceAndSpeed() {
+        let notch = Vec2(200, 37), open = Vec2(236, 199)
+        var island = Island()
+        island.open(at: 10)
+        XCTAssertEqual(island.frame(at: 10, notch: notch, open: open).height, 37)
+        let opening = island
+        island.close(at: 10.15)
+        let before = opening.frame(at: 10.15, notch: notch, open: open), after = island.frame(at: 10.15, notch: notch, open: open)
+        XCTAssertEqual(before.height, after.height, accuracy: 1e-9)
+        XCTAssertGreaterThan(island.frame(at: 10.16, notch: notch, open: open).height, after.height, "it still has its speed")
+        XCTAssertEqual(island.frame(at: 10.15 + Island.closingTime, notch: notch, open: open).height, 37, accuracy: 3)
+    }
+    func testOpeningOvershootsOnlyWhenAllowed() {
+        for calm in [false, true] {
+            var island = Island(calm: calm)
+            island.open(at: 0)
+            let tallest = stride(from: 0.0, to: 2, by: 0.01).map { island.frame(at: $0, notch: Vec2(120, 2), open: Vec2(236, 164)).height }.max()!
+            if calm { XCTAssertLessThanOrEqual(tallest, 164.001) } else { XCTAssertGreaterThan(tallest, 168) }
+        }
+    }
+    func testOutlineIsSymmetricAndFits() {
+        var island = Island()
+        island.open(at: 0)
+        for t in stride(from: 0.0, to: 1.5, by: 0.05) {
+            let f = island.frame(at: t, notch: Vec2(120, 2), open: Vec2(236, 164)), edge = Island.outline(f)
+            for (a, b) in zip(edge, edge.reversed()) { XCTAssertEqual(a.x, -b.x, accuracy: 1e-9); XCTAssertEqual(a.y, b.y, accuracy: 1e-9) }
+            XCTAssertEqual(edge.map(\.y).max()!, f.height, accuracy: 1e-6)
+            XCTAssertGreaterThanOrEqual(edge.map(\.y).min()!, -1e-9)
         }
     }
 }
