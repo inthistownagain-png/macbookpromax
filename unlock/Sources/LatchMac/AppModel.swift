@@ -19,6 +19,12 @@ public final class AppModel: ObservableObject {
     @Published var scanSeconds: Double { didSet { defaults.set(scanSeconds, forKey: "scanSeconds") } }
     @Published var scanOnWake: Bool { didSet { defaults.set(scanOnWake, forKey: "scanOnWake"); policy.scanOnWake = scanOnWake } }
     @Published var scanOnSpace: Bool { didSet { defaults.set(scanOnSpace, forKey: "scanOnSpace"); policy.scanOnSpace = scanOnSpace } }
+    @Published var watchWhileLocked: Bool {
+        didSet {
+            defaults.set(watchWhileLocked, forKey: "watchWhileLocked")
+            policy.watchWhileLocked = watchWhileLocked
+        }
+    }
     @Published var showsAnimation: Bool { didSet { defaults.set(showsAnimation, forKey: "showsAnimation") } }
     @Published var isPaused: Bool { didSet { defaults.set(isPaused, forKey: "isPaused"); policy.isPaused = isPaused } }
 
@@ -45,6 +51,10 @@ public final class AppModel: ObservableObject {
     private var keyBaseline: UInt32?
     private var scanStarted = Date()
     private var cameraDelay = 0.0
+    private var isWatching = false
+    /// The next watch starts with nobody in front of the Mac.
+    private var alreadyAway = false
+    private var watchAgainAfter = Date.distantPast
 
     public convenience init() {
         self.init(models: Bundle.main.resourceURL!.appendingPathComponent("Models"), store: VaultStore(), defaults: .standard)
@@ -55,16 +65,18 @@ public final class AppModel: ObservableObject {
         self.defaults = defaults
         scanner = Scanner(models: models)
         defaults.register(defaults: ["strictness": Strictness.standard.rawValue, "scanSeconds": 5.0,
-                                     "scanOnWake": true, "scanOnSpace": true, "showsAnimation": true])
+                                     "scanOnWake": true, "scanOnSpace": true, "showsAnimation": true, "watchWhileLocked": true])
         strictness = Strictness(rawValue: defaults.string(forKey: "strictness") ?? "") ?? .standard
         scanSeconds = min(max(defaults.double(forKey: "scanSeconds"), 3), 10)
         scanOnWake = defaults.bool(forKey: "scanOnWake")
         scanOnSpace = defaults.bool(forKey: "scanOnSpace")
+        watchWhileLocked = defaults.bool(forKey: "watchWhileLocked")
         showsAnimation = defaults.bool(forKey: "showsAnimation")
         isPaused = defaults.bool(forKey: "isPaused")
         policy = UnlockPolicy(rejectedPasswords: defaults.integer(forKey: "rejectedPasswords"))
         policy.scanOnWake = scanOnWake
         policy.scanOnSpace = scanOnSpace
+        policy.watchWhileLocked = watchWhileLocked
         policy.isPaused = isPaused
         needsNewPassword = policy.needsNewPassword
     }
@@ -74,8 +86,8 @@ public final class AppModel: ObservableObject {
             && canStartScan
     }
 
-    /// With both off, nothing ever makes the camera look.
-    var canStartScan: Bool { scanOnWake || scanOnSpace }
+    /// With all of them off, nothing ever makes the camera look.
+    var canStartScan: Bool { scanOnWake || scanOnSpace || watchWhileLocked }
 
     public var statusText: String {
         if needsNewPassword { return "Enter your new Mac password" }
@@ -108,6 +120,7 @@ public final class AppModel: ObservableObject {
         set(\.typingAllowed, PasswordTyper.isAllowed)
         set(\.hasVault, store.exists)
         monitor.checkLock()
+        updateWatch()
     }
 
     // MARK: Locking and unlocking
@@ -115,10 +128,16 @@ public final class AppModel: ObservableObject {
     private func lockEvent(_ event: LockMonitor.Event) {
         switch event {
         case .locked:
+            alreadyAway = monitor.displayAsleep
             note("Mac locked")
             if isArmed { scanner.camera.prepare() }
             send(.screenLocked)
         case .unlocked: send(.screenUnlocked)
+        case .slept:
+            alreadyAway = true
+            updateWatch()
+        case .woke where !scanOnWake && watchWhileLocked:
+            updateWatch()
         case .woke: trigger(.woke, enabled: scanOnWake, "Display woke")
         case .space: trigger(.spacePressed, enabled: scanOnSpace, "Key pressed")
         }
@@ -150,6 +169,7 @@ public final class AppModel: ObservableObject {
             case .startScan: startScan()
             case .stopScan:
                 scanner.stop()
+                isWatching = false
                 overlay.dismiss()
             case .typePassword: typePassword()
             case .askForNewPassword:
@@ -157,10 +177,38 @@ public final class AppModel: ObservableObject {
                 note("The Mac refused the saved password twice. Enter the new one in Settings.")
             }
         }
+        updateWatch()
+    }
+
+    /// Turns the watching camera on or off to match the rules. Safe to call at any time.
+    private func updateWatch() {
+        updateArmed()
+        let wanted = policy.shouldWatch && !monitor.displayAsleep && SystemLock.isLocked
+        if isWatching, !wanted {
+            isWatching = false
+            // A scan that just took over keeps the camera.
+            if !policy.isScanning { scanner.stop() }
+        } else if !isWatching, wanted, Date() >= watchAgainAfter {
+            isWatching = true
+            let away = alreadyAway
+            alreadyAway = false
+            scanner.waitForSomeone(alreadyAway: away, arrived: { [weak self] in
+                guard let self else { return }
+                isWatching = false
+                note("Someone came into view, looking for a face")
+                send(.faceAppeared)
+            }, failed: { [weak self] message in
+                guard let self else { return }
+                isWatching = false
+                watchAgainAfter = Date().addingTimeInterval(30)
+                note("Can't watch: \(message)")
+            })
+        }
     }
 
     private func startScan() {
         keyBaseline = nil
+        isWatching = false
         let started = Date()
         scanStarted = started
         if showsAnimation { overlay.begin(onLockScreen: true) }
@@ -173,9 +221,11 @@ public final class AppModel: ObservableObject {
             guard let self else { return }
             switch outcome {
             case .accepted:
+                alreadyAway = false
                 overlay.succeed()
                 send(.scanMatched)
             case .refused(let missing, let sawFace):
+                alreadyAway = !sawFace
                 if sawFace { overlay.fail() } else { overlay.dismiss() }
                 note(sawFace ? "Not unlocked: \(missing.explanation)" : "Nobody in view")
                 send(.scanFailed(sawFace: sawFace))
@@ -203,10 +253,11 @@ public final class AppModel: ObservableObject {
     private func typePassword() {
         guard let password else { send(.typingAborted); return }
         let matched = Date(), started = scanStarted, camera = cameraDelay
+        let saver = monitor.screenSaverRunning
         let typed = Int(SystemLock.keyPresses &- monitor.keyPressesAtLock)
         Task {
             let sent = await Task.detached(priority: .userInitiated) {
-                PasswordTyper.send(password, clearing: typed)
+                PasswordTyper.send(password, clearing: typed, endingScreenSaver: saver)
             }.value
             guard sent else {
                 note("Matched, but the password wasn't typed")
@@ -254,6 +305,7 @@ public final class AppModel: ObservableObject {
 
     func disarm() {
         scanner.stop()
+        isWatching = false
         password = nil
         faces = []
         isArmed = false

@@ -15,6 +15,8 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(model.canStartScan, "a new install must look on wake and on Space")
         model.scanOnWake = false
         model.scanOnSpace = false
+        XCTAssertTrue(model.canStartScan)
+        model.watchWhileLocked = false
         XCTAssertFalse(model.canStartScan)
         model.scanOnSpace = true
 

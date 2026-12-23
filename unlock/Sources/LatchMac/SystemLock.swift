@@ -22,7 +22,7 @@ enum SystemLock {
 /// Reports locking, unlocking, waking, and the Space key while locked.
 @MainActor
 final class LockMonitor {
-    enum Event { case locked, unlocked, woke, space }
+    enum Event { case locked, unlocked, slept, woke, space }
 
     var onEvent: ((Event) -> Void)?
     /// Key presses counted by the system when the screen locked.
@@ -34,7 +34,8 @@ final class LockMonitor {
     private var loneKey = LoneKeyDetector(count: 0)
     private var timer: Timer?
     private var spaceWasDown = false
-    private var displayAsleep = false
+    private(set) var displayAsleep = false
+    private(set) var screenSaverRunning = false
     private var isLocked = false
 
     func start() {
@@ -42,9 +43,16 @@ final class LockMonitor {
         observers = [
             DistributedObserver("com.apple.screenIsLocked") { [weak self] in self?.setLocked(true) },
             DistributedObserver("com.apple.screenIsUnlocked") { [weak self] in self?.setLocked(false) },
-            DistributedObserver("com.apple.screensaver.didstop") { [weak self] in self?.woke() },
+            DistributedObserver("com.apple.screensaver.didstart") { [weak self] in self?.screenSaverRunning = true },
+            DistributedObserver("com.apple.screensaver.didstop") { [weak self] in
+                self?.screenSaverRunning = false
+                self?.woke()
+            },
         ]
-        observe(NSWorkspace.screensDidSleepNotification) { $0.displayAsleep = true }
+        observe(NSWorkspace.screensDidSleepNotification) {
+            $0.displayAsleep = true
+            $0.onEvent?(.slept)
+        }
         observe(NSWorkspace.screensDidWakeNotification) { $0.woke() }
         checkLock()
     }
@@ -77,6 +85,7 @@ final class LockMonitor {
         isLocked = locked
         timer?.invalidate(); timer = nil
         endActivity()
+        if !locked { screenSaverRunning = false }
         if locked {
             // Without this, macOS slows a windowless app down so much that key checks are missed.
             activity = ProcessInfo.processInfo.beginActivity(

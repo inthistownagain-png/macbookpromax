@@ -259,6 +259,44 @@ final class PolicyTests: XCTestCase {
     }
 }
 
+final class PresenceTests: XCTestCase {
+    /// Looks five times a second. Returns the times at which a scan would start.
+    private func starts(away: Bool = false, faceDuring spans: [ClosedRange<Double>], until end: Double = 20) -> [Double] {
+        var gate = PresenceGate(alreadyAway: away), out: [Double] = []
+        for i in 0..<Int(end * 5) {
+            let t = Double(i) / 5
+            if gate.update(faceVisible: spans.contains { $0.contains(t) }, time: t) { out.append(t) }
+        }
+        return out
+    }
+    func testStayingAfterLockingNeverUnlocks() {
+        XCTAssertEqual(starts(faceDuring: [0...20]), [])
+        XCTAssertEqual(starts(faceDuring: [0...4, 5...9, 10...20]), [], "short looks away don't count as leaving")
+    }
+    func testComingBackStartsOneScan() {
+        XCTAssertEqual(starts(faceDuring: [0...3, 8...20]), [8])
+        XCTAssertEqual(starts(faceDuring: [5...8, 12...20]), [5, 12])
+    }
+    func testWakingTheDisplayCountsAsArriving() {
+        XCTAssertEqual(starts(away: true, faceDuring: [0...20]), [0])
+    }
+    func testWatchFollowsTheRules() {
+        var p = UnlockPolicy()
+        XCTAssertFalse(p.shouldWatch)
+        p.isArmed = true
+        _ = p.handle(.screenLocked)
+        XCTAssertTrue(p.shouldWatch)
+        for _ in 0..<5 {
+            XCTAssertEqual(p.handle(.faceAppeared), [.startScan])
+            XCTAssertFalse(p.shouldWatch)
+            _ = p.handle(.scanFailed(sawFace: true))
+        }
+        XCTAssertFalse(p.shouldWatch, "the camera goes off after five refused faces")
+        _ = p.handle(.screenUnlocked)
+        XCTAssertFalse(p.shouldWatch)
+    }
+}
+
 final class LoneKeyTests: XCTestCase {
     /// Checks the counter every 80 ms and returns how often a lone key was reported.
     private func reports(pressesAt times: [Double], until end: Double = 5) -> Int {
@@ -291,12 +329,12 @@ final class ScanArtTests: XCTestCase {
         let face = ScanArt.at(.scanning, time: 0.3)
         XCTAssertEqual(face.faceOpacity, 1)
         XCTAssertEqual(face.rings[0].squash, 1)
-        XCTAssertEqual(face.rings[1].opacity, 0)
+        XCTAssertEqual(face.rings.dropFirst().map(\.opacity).max(), 0)
         XCTAssertEqual(ScanArt.at(.scanning, time: 2).faceOpacity, 0)
         let done = ScanArt.at(.success(after: 2), time: 0.6)
         XCTAssertEqual(done.tick, 1)
         XCTAssertEqual(done.rings[0].squash, 1)
-        XCTAssertEqual(done.rings.dropFirst().map(\.opacity), [0, 0])
+        XCTAssertEqual(done.rings.dropFirst().map(\.opacity).max(), 0)
         XCTAssertEqual(ScanArt.at(.failure(after: 2), time: 0.6).smile, 0)
     }
     func testPhaseChangesDoNotJump() {

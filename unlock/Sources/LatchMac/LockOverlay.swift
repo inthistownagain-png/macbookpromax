@@ -46,7 +46,7 @@ final class LockOverlay {
         self.panel = panel
         isVisibleOnLockScreen = onLockScreen && SkyLight.shared?.raise(panel.windowNumber) == true
         state.phaseStart = Date()
-        DispatchQueue.main.async { withAnimation(.spring(duration: 0.3, bounce: 0.2)) { state.expanded = true } }
+        DispatchQueue.main.async { withAnimation(.spring(duration: 0.42, bounce: 0.28)) { state.expanded = true } }
     }
 
     func hint(_ text: String?) {
@@ -61,7 +61,7 @@ final class LockOverlay {
         begin(onLockScreen: false)
         let mine = run
         Task {
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(900))
             if run == mine { succeed() }
         }
     }

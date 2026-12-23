@@ -9,6 +9,8 @@ public struct UnlockPolicy: Equatable, Sendable {
         /// The display woke up, or the screen saver ended.
         case woke
         case spacePressed
+        /// Someone came into view while the camera was watching.
+        case faceAppeared
         case scanMatched
         case scanFailed(sawFace: Bool)
         case scanCancelled
@@ -34,6 +36,7 @@ public struct UnlockPolicy: Equatable, Sendable {
     public var isPaused = false
     public var scanOnWake = true
     public var scanOnSpace = true
+    public var watchWhileLocked = true
 
     public private(set) var isLocked = false
     public private(set) var failedScans = 0
@@ -67,6 +70,7 @@ public struct UnlockPolicy: Equatable, Sendable {
 
         case .woke: return scanOnWake ? tryToScan() : []
         case .spacePressed: return scanOnSpace ? tryToScan() : []
+        case .faceAppeared: return watchWhileLocked ? tryToScan() : []
 
         case .scanMatched:
             guard phase == .scanning else { return [] }
@@ -110,6 +114,9 @@ public struct UnlockPolicy: Equatable, Sendable {
         if hasGivenUp { return .gaveUp }
         return phase == .idle ? nil : .busy
     }
+
+    /// Whether the camera should be watching for someone to arrive.
+    public var shouldWatch: Bool { watchWhileLocked && obstacle == nil }
 
     private mutating func tryToScan() -> [Command] {
         guard obstacle == nil else { return [] }

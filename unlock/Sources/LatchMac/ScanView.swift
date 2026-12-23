@@ -14,16 +14,19 @@ struct ScanView: View {
     @ObservedObject var state: ScanViewState
     let notch: CGSize
 
-    static let tile = CGSize(width: 176, height: 138)
+    /// Roughly square with the notch included, with large soft corners.
+    static let side = 190.0
+    static let corner = 46.0
 
     var body: some View {
-        let open = CGSize(width: max(Self.tile.width, notch.width), height: notch.height + Self.tile.height)
+        let open = CGSize(width: max(Self.side, notch.width + 8), height: max(Self.side, notch.height + 150))
         ZStack(alignment: .bottom) {
-            UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 34 : 9, bottomTrailingRadius: state.expanded ? 34 : 9,
+            UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? Self.corner : 9, bottomTrailingRadius: state.expanded ? Self.corner : 9,
                                    style: .continuous)
                 .fill(.black)
-            VStack(spacing: 6) {
-                drawing.frame(width: 84, height: 84)
+            VStack(spacing: 2) {
+                drawing.frame(width: 104, height: 104)
+                    .scaleEffect(state.expanded ? 1 : 0.4)
                 Text(state.hint ?? " ").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
             }
             .padding(.bottom, 12)
@@ -44,11 +47,12 @@ struct ScanView: View {
     }
 
     nonisolated static func draw(_ art: ScanArt, in base: GraphicsContext, size: CGSize) {
-        let r = min(size.width, size.height) / 2 * 0.88
+        let r = min(size.width, size.height) / 2 * 0.86
         var context = base
         context.translateBy(x: size.width / 2 + art.shake * r, y: size.height / 2)
+        context.scaleBy(x: art.scale, y: art.scale)
         let isFailure = art.smile < 1
-        let color = isFailure ? Color(red: 1, green: 0.62, blue: 0.35) : Color(red: 0.55, green: 0.95, blue: 0.55)
+        let color = isFailure ? Color(red: 1, green: 0.62, blue: 0.35) : Color(red: 0.65, green: 0.97, blue: 0.59)
         let shading = GraphicsContext.Shading.color(color)
         func line(_ width: Double) -> StrokeStyle { StrokeStyle(lineWidth: width * r, lineCap: .round, lineJoin: .round) }
 
@@ -63,19 +67,19 @@ struct ScanView: View {
             var layer = context
             layer.opacity = art.faceOpacity
             var face = Path()
-            for x in [-0.33, 0.33] {
-                face.move(to: CGPoint(x: x * r, y: -0.3 * r))
-                face.addLine(to: CGPoint(x: x * r, y: -0.12 * r))
+            for x in [-0.36, 0.36] {
+                face.move(to: CGPoint(x: x * r, y: -0.26 * r))
+                face.addLine(to: CGPoint(x: x * r, y: -0.08 * r))
             }
-            face.move(to: CGPoint(x: -0.4 * r, y: 0.3 * r))
-            face.addQuadCurve(to: CGPoint(x: 0.4 * r, y: 0.3 * r), control: CGPoint(x: 0, y: (0.3 + 0.44 * art.smile) * r))
+            face.move(to: CGPoint(x: -0.33 * r, y: 0.36 * r))
+            face.addQuadCurve(to: CGPoint(x: 0.33 * r, y: 0.36 * r), control: CGPoint(x: 0, y: (0.36 + 0.36 * art.smile) * r))
             layer.stroke(face, with: shading, style: line(0.1))
         }
         if art.tick > 0.01 {
             var tick = Path()
-            tick.move(to: CGPoint(x: -0.38 * r, y: 0.04 * r))
-            tick.addLine(to: CGPoint(x: -0.1 * r, y: 0.34 * r))
-            tick.addLine(to: CGPoint(x: 0.42 * r, y: -0.3 * r))
+            tick.move(to: CGPoint(x: -0.36 * r, y: 0.03 * r))
+            tick.addLine(to: CGPoint(x: -0.09 * r, y: 0.36 * r))
+            tick.addLine(to: CGPoint(x: 0.39 * r, y: -0.25 * r))
             context.stroke(tick.trimmedPath(from: 0, to: art.tick), with: shading, style: line(0.11))
         }
     }

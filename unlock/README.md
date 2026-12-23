@@ -5,9 +5,11 @@ Read [SECURITY.md](SECURITY.md) before you use it: it stores your login password
 
 ## How it works
 
-When the display wakes, or you press Space (or any single key) at the lock screen, the camera looks for up to 5 seconds
-(3 to 10 in Settings). If it sees a saved, live face, the app types your password and presses Return.
-Locking the Mac by hand doesn't start a scan, because you are still in front of it.
+While the Mac is locked and the display is on, the camera watches for someone to arrive. It then looks for up to
+5 seconds (3 to 10 in Settings). Waking the display, or pressing Space or another key, also starts it. Each of
+the three can be turned off. If it sees a saved, live face, the app types your password and presses Return.
+After you lock the Mac by hand, it ignores you until you have been out of view for 2 seconds. Otherwise it would
+unlock again while you walk away.
 
 An animation at the notch shows the scan and the result. Showing it over the lock screen needs private macOS
 calls that some versions refuse (reported on 27.2.1). There, it plays right after the Mac unlocks. If the

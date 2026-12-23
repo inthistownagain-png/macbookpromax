@@ -31,7 +31,7 @@ enum PasswordTyper {
 
     /// Returns false if anything was off. The lock is checked again before every key press, so
     /// the password can't end up in another app if the Mac unlocks halfway through.
-    static func send(_ secret: SecretBytes, clearing keyPresses: Int,
+    static func send(_ secret: SecretBytes, clearing keyPresses: Int, endingScreenSaver: Bool = false,
                      isLocked: () -> Bool = { SystemLock.isLocked }) -> Bool {
         guard isAllowed, isLocked(), let source = CGEventSource(stateID: .hidSystemState) else { return false }
 
@@ -52,6 +52,11 @@ enum PasswordTyper {
             return true
         }
 
+        if endingScreenSaver {
+            // The first key only ends the screen saver. Give the password field time to appear.
+            guard press(51) else { return false }
+            usleep(800_000)
+        }
         for _ in 0..<Typing.deletesNeeded(keyPresses: keyPresses) {
             guard press(51) else { return false } // Delete
         }

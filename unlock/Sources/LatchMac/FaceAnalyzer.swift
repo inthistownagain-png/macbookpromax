@@ -143,6 +143,13 @@ final class FaceAnalyzer: @unchecked Sendable {
         }
     }
 
+    /// A quick check for someone close enough to scan. Much lighter than `analyze`.
+    static func seesFace(_ pixels: CVPixelBuffer) -> Bool {
+        let request = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform([request])
+        return (request.results ?? []).contains { $0.boundingBox.width >= 0.07 }
+    }
+
     static func copy(_ pixels: CVPixelBuffer) -> PixelImage? {
         guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA else { return nil }
         CVPixelBufferLockBaseAddress(pixels, .readOnly)

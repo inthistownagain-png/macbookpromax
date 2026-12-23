@@ -72,6 +72,15 @@ final class Scanner {
         }, failed: failed)
     }
 
+    /// Keeps the camera on and reports once when someone arrives. See `PresenceGate`.
+    func waitForSomeone(alreadyAway: Bool, arrived: @escaping @MainActor () -> Void,
+                        failed: @escaping @MainActor (String) -> Void) {
+        let work = work
+        begin(frame: { pixels, time, report in
+            if work.someoneArrived(pixels, time, alreadyAway) { report { _ in arrived() } }
+        }, failed: failed)
+    }
+
     func stop() {
         token += 1
         camera.stop()
@@ -114,6 +123,8 @@ final class Scanner {
         private var firstFrame: Double?
         private var current = 0
         private var usable = false
+        private var gate: PresenceGate?
+        private var lastLook = 0.0
         private var cameraDelay = 0.0
         private(set) var live: Live?
 
@@ -128,6 +139,7 @@ final class Scanner {
                 current = scan
                 cameraDelay = Date().timeIntervalSince(asked)
                 session = nil; firstFrame = nil; live = nil
+                gate = nil; lastLook = 0
                 usable = false
                 try load(folder)
                 usable = true
@@ -136,6 +148,15 @@ final class Scanner {
         }
 
         func analyze(_ pixels: CVPixelBuffer) throws -> FaceAnalyzer.Result? { try analyzer?.analyze(pixels) }
+
+        func someoneArrived(_ pixels: CVPixelBuffer, _ time: Double, _ alreadyAway: Bool) -> Bool {
+            // Five looks a second are enough and keep the Mac cool.
+            guard time - lastLook >= 0.2 else { return false }
+            lastLook = time
+            var gate = self.gate ?? PresenceGate(alreadyAway: alreadyAway)
+            defer { self.gate = gate }
+            return gate.update(faceVisible: FaceAnalyzer.seesFace(pixels), time: time)
+        }
 
         func step(_ pixels: CVPixelBuffer, _ time: Double, _ faces: [SavedFace], _ strictness: Strictness,
                   _ seconds: Double, _ keepGoing: Bool) throws -> Outcome? {

@@ -126,13 +126,16 @@ public struct SettingsView: View {
             LabeledContent("Look for") {
                 Stepper("\(Int(model.scanSeconds)) seconds", value: $model.scanSeconds, in: 3...10, step: 1)
             }
+            Toggle("Whenever the Mac is locked", isOn: $model.watchWhileLocked)
             Toggle("When the display wakes", isOn: $model.scanOnWake)
             Toggle("When I press Space at the lock screen", isOn: $model.scanOnSpace)
             if model.canStartScan {
-                Text("Locking the Mac doesn't start a scan by itself, because you'd still be in front of it.")
+                Text(model.watchWhileLocked
+                     ? "The camera and its light stay on while the Mac is locked and the display is awake. After you lock the Mac, step out of view for 2 seconds. It unlocks when you come back."
+                     : "Locking the Mac doesn't start a scan by itself, because you'd still be in front of it.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Turn on at least one of these two. Otherwise the app never looks for your face.")
+                Text("Turn on at least one of these three. Otherwise the app never looks for your face.")
                     .font(.callout).foregroundStyle(.red)
             }
             HStack {
