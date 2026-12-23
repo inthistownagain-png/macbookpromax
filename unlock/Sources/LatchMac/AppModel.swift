@@ -271,7 +271,10 @@ public final class AppModel: ObservableObject {
                     func seconds(_ t: Double) -> String { t.formatted(.number.precision(.fractionLength(1))) }
                     note("Unlocked in \(seconds(Date().timeIntervalSince(started))) s (camera \(seconds(camera)), face \(seconds(matched.timeIntervalSince(started) - camera)), password \(seconds(Date().timeIntervalSince(matched))))")
                     // Where macOS hides the overlay on the lock screen, show the result now.
-                    if showsAnimation, !overlay.isVisibleOnLockScreen { overlay.playSuccess() }
+                    if showsAnimation {
+                        note("Animation: \(overlay.report)")
+                        if !overlay.isVisibleOnLockScreen { overlay.playSuccess(after: 0.6) }
+                    }
                     send(.screenUnlocked)
                     return
                 }

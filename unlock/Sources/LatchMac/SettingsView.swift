@@ -20,6 +20,8 @@ public struct SettingsView: View {
             unlocking
             recent
             management
+            Text("Build \(Bundle.main.object(forInfoDictionaryKey: "FaceLatchCommit") as? String ?? "unknown") on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+                .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }
         .formStyle(.grouped)
         .frame(minWidth: 520, idealWidth: 540, minHeight: 560, idealHeight: 720)

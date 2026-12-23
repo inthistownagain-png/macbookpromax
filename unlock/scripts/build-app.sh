@@ -16,6 +16,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binaries/FaceLatch" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
+# Shown at the bottom of the settings window, to tell builds apart.
+plutil -insert FaceLatchCommit -string "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" "$app/Contents/Info.plist"
 cp -R Models "$app/Contents/Resources/"
 cp THIRD_PARTY.md "$app/Contents/Resources/"
 

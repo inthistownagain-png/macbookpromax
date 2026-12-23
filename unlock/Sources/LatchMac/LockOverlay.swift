@@ -5,8 +5,8 @@ import SwiftUI
 /// Shows the scan animation at the notch, above the lock screen where macOS lets it.
 ///
 /// Drawing over the lock screen takes calls from Apple's private SkyLight framework. They work
-/// on some macOS versions and are refused on others (reported on 27.2.1). Then the result is
-/// played on the desktop right after unlocking.
+/// on some macOS versions (reported on 27.0.1) and are refused on others (27.2.1). There the
+/// result is played on the desktop right after unlocking.
 @MainActor
 final class LockOverlay {
     private final class Panel: NSPanel {
@@ -19,12 +19,14 @@ final class LockOverlay {
     private var state = ScanViewState()
     private var run = 0
     private(set) var isVisibleOnLockScreen = false
+    /// What happened last, for the activity list.
+    private(set) var report = ""
 
     /// Starts the scanning animation.
     func begin(onLockScreen: Bool) {
         close()
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
-        else { return }
+        else { report = "no screen found"; return }
         let state = ScanViewState()
         self.state = state
 
@@ -39,12 +41,25 @@ final class LockOverlay {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.canBecomeVisibleWithoutLogin = true
-        panel.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
+        panel.level = onLockScreen ? NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1) : .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        panel.contentView = NSHostingView(rootView: ScanView(state: state, notch: Self.notch(of: screen)))
+        let frame = panel.frame
+        let content = NSHostingView(rootView: ScanView(state: state, notch: Self.notch(of: screen)))
+        // Otherwise the view shrinks the window to the closed tile, which has almost no size.
+        content.sizingOptions = []
+        panel.contentView = content
+        panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
         self.panel = panel
-        isVisibleOnLockScreen = onLockScreen && SkyLight.shared?.raise(panel.windowNumber) == true
+        isVisibleOnLockScreen = false
+        if !onLockScreen {
+            report = "shown on the desktop"
+        } else if let result = SkyLight.shared?.raise(panel.windowNumber) {
+            isVisibleOnLockScreen = result.worked
+            report = (result.worked ? "sent to the lock screen" : "macOS keeps it off the lock screen") + " (\(result.codes))"
+        } else {
+            report = "this macOS has no way to show it on the lock screen"
+        }
         state.phaseStart = Date()
         DispatchQueue.main.async { withAnimation(.spring(duration: 0.42, bounce: 0.28)) { state.expanded = true } }
     }
@@ -56,11 +71,15 @@ final class LockOverlay {
     func succeed() { finish(.success(after: elapsed), hold: ScanArt.successDuration) }
     func fail() { finish(.failure(after: elapsed), hold: ScanArt.failureDuration) }
 
-    /// The whole animation in short form, for the desktop.
-    func playSuccess() {
-        begin(onLockScreen: false)
-        let mine = run
+    /// The whole animation in short form, for the desktop. `delay` lets the lock screen fade first.
+    func playSuccess(after delay: Double = 0) {
+        close()
+        let waiting = run
         Task {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard run == waiting else { return }
+            begin(onLockScreen: false)
+            let mine = run
             try? await Task.sleep(for: .milliseconds(900))
             if run == mine { succeed() }
         }
@@ -141,12 +160,15 @@ private final class SkyLight {
         _ = setLevel(connection, space, 400)
     }
 
-    /// Moves a window above the lock screen. False when macOS refuses.
-    func raise(_ window: Int) -> Bool {
+    /// Tries to move a window above the lock screen.
+    func raise(_ window: Int) -> (worked: Bool, codes: String) {
         let refused: Int32 = 3
-        // On macOS 27 a working call can return other odd values, so only this one counts.
+        // On macOS 27.0 a working call returns other odd values, so only this one means no. From
+        // 27.2 on, apps have been reported to be kept off the lock screen, whatever is returned.
+        let blocked = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0))
         let shown = show(connection, [space] as CFArray)
         let added = add(connection, space, [window] as CFArray, 7)
-        return shown != refused && added != refused
+        return (!blocked && shown != refused && added != refused, "codes \(shown), \(added)")
     }
 }
